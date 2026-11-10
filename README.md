@@ -1,5 +1,18 @@
 # motion-to-music
 
+**New: four-watch MRT2 performance mode.** From this folder on your Apple Silicon
+Mac, run `git pull --ff-only && bash run-four-watch.command`.
+See [the four-watch guide](FOUR_WATCH.md) for the agreed mapping, requirements,
+first-build behavior and diagnostics. This builds a separate local MRT2 app;
+it does not replace your installed Jam or Collider. Native/hardware validation
+still requires your Mac.
+
+The original two-watch setup is preserved at commit
+[`94beb2e`](https://github.com/akrabih/motion-to-music/commit/94beb2e1f4f9d19b6575772d8e42ac5d99362a28)
+and branch `backup/two-watch-before-four-watch-2026-11-10`.
+The instructions below continue to describe that original mode.
+
+
 A directly played instrument for **two LilyGo T-Watch 2020 watches**:
 **left hand plays melody; right hand plays chords**. Tilt sideways to select,
 tilt forward to sound the selection, and return toward neutral to release it.
@@ -249,3 +262,4 @@ Run the tests:
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 ```
+

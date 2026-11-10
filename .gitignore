@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 recordings/
 .motion-music.json
+
+.four-watch.json
+.four-watch-venv/
