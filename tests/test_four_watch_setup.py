@@ -26,7 +26,7 @@ class SetupTests(unittest.TestCase):
             with self.assertRaises(setup.SetupError):
                 setup.find_assets(model, resources)
             (root / 'mrt2_small_state.safetensors').touch()
-            self.assertEqual(setup.find_assets(model, resources), (model, resources))
+            self.assertEqual(setup.find_assets(model, resources), (model.resolve(), resources.resolve()))
 
     def test_small_model_preferred_and_saved_path_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
