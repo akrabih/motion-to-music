@@ -41,6 +41,7 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
             # SDL dummy exercises rendering without opening a test window.
             with patch.dict(os.environ, {'SDL_VIDEODRIVER': 'dummy', 'MOTION_TEST_CAPTURE': str(capture)}):
                 import pygame
+                import motion_music.four_watch.__main__ as performance
                 from motion_music.four_watch.__main__ import main
                 from motion_music.four_watch.mapping import FourWatchMapping
                 diagnostics = []
@@ -49,6 +50,13 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                     state = original_tick(mapping, now)
                     diagnostics.append((state, mapping.enabled, {r: (l.ready, l.status, l.pitch, l.armed) for r, l in mapping.limbs.items()}))
                     return state
+                original_demo = performance.demo_packet
+                def calibrated_demo(role, _elapsed):
+                    # This integration test covers transport/rendering, not
+                    # wall-clock choreography. Hold neutral until calibration
+                    # is confirmed, then make one deliberate forward gesture.
+                    ready = diagnostics and all(limb[0] for limb in diagnostics[-1][2].values())
+                    return original_demo(role, 3.5 if ready else 0)
                 def finish():
                     deadline = time.monotonic() + 8
                     while not pygame.display.get_init() and time.monotonic() < deadline:
@@ -67,7 +75,7 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                 thread = threading.Thread(target=finish, daemon=True)
                 thread.start()
                 args = ['four-watch', '--demo', '--app', str(app), '--model', str(root / 'model'), '--resources', str(root)]
-                with patch.object(sys, 'argv', args), patch.object(FourWatchMapping, 'tick', observe):
+                with patch.object(sys, 'argv', args), patch.object(FourWatchMapping, 'tick', observe), patch.object(performance, 'demo_packet', calibrated_demo):
                     self.assertEqual(main(), 0)
                 thread.join(timeout=5)
             import json
