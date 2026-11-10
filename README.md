@@ -1,11 +1,12 @@
 # motion-to-music
 
-**New: four-watch MRT2 performance mode.** From this folder on your Apple Silicon
-Mac, run `git pull --ff-only && bash run-four-watch.command`.
-See [the four-watch guide](FOUR_WATCH.md) for the agreed mapping, requirements,
-first-build behavior and diagnostics. This builds a separate local MRT2 app;
-it does not replace your installed Jam or Collider. Native/hardware validation
-still requires your Mac.
+**Four watches → MRT2 Jam.** From this folder on your Apple Silicon Mac,
+run `bash run-four-watch.command`.
+
+01-R plays the piano scale, 00-R changes Volume, 01-L presses the style arrows,
+and 00-L changes Notes strength. All four use right/left tilt.
+See [the four-watch guide](FOUR_WATCH.md) for setup, controls and verification.
+The launcher builds a separate Jam app and uses your saved Jam model selection.
 
 The original two-watch setup is preserved at commit
 [`94beb2e`](https://github.com/akrabih/motion-to-music/commit/94beb2e1f4f9d19b6575772d8e42ac5d99362a28)

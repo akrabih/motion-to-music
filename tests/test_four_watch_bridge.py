@@ -1,9 +1,10 @@
 """Actual UDP round-trip: authentication, sequence and heartbeat expiry."""
 import json
+import select
 import socket
 import unittest
 
-from motion_music.four_watch.bridge import Bridge
+from motion_music.four_watch.bridge import Bridge, PROTOCOL
 
 
 class BridgeTests(unittest.TestCase):
@@ -20,15 +21,20 @@ class BridgeTests(unittest.TestCase):
     def reply(self, ready=True, token=None, seq=None):
         packet, peer = self.native.recvfrom(8192)
         p = json.loads(packet)
-        self.native.sendto(json.dumps(dict(v=1, token=token or p['token'],
+        self.native.sendto(json.dumps(dict(v=PROTOCOL, token=token or p['token'],
                             seq=p['seq'] if seq is None else seq, ready=ready)).encode(), peer)
+        # UDP delivery can finish after sendto returns, even on loopback.
+        # Wait for delivery without changing the bridge's nonblocking poll.
+        readable, _, _ = select.select([self.bridge.socket], [], [], 1)
+        self.assertTrue(readable, 'Timed out waiting for the test acknowledgement')
         return p
 
     def test_snapshot_round_trip_and_expiry(self):
-        state = {'xy': [0.3, 0.8], 'notes': [48, 60], 'guidance': 3.4, 'playing': True}
+        state = {'notes': [60], 'guidance': 3.4, 'volume': -12,
+                 'style_step': 1, 'volume_active': False, 'guidance_active': True, 'playing': True}
         self.bridge.send(state)
         p = self.reply()
-        self.assertEqual(p['notes'], [48, 60])
+        self.assertEqual(p['notes'], [60])
         self.assertTrue(self.bridge.poll(100))
         self.assertTrue(self.bridge.healthy(100.79))
         self.assertFalse(self.bridge.healthy(100.81))

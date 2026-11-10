@@ -1,5 +1,6 @@
 """Asset discovery covers custom paths, spaces, and incomplete model exports."""
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -12,6 +13,37 @@ import launch_four_watch as setup
 
 
 class SetupTests(unittest.TestCase):
+    def test_existing_node_does_not_download(self):
+        with patch.object(setup.shutil, 'which', return_value='/existing/bin/tool'), \
+                patch.object(setup.urllib.request, 'urlopen') as download:
+            setup.ensure_node()
+            download.assert_not_called()
+
+    def test_cached_node_is_used_without_homebrew(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / 'Library/Caches/motion-to-music' / setup.NODE_ARCHIVE.removesuffix('.tar.gz') / 'bin'
+            bin_dir.mkdir(parents=True)
+            (bin_dir / 'node').touch()
+            (bin_dir / 'npm').touch()
+            with patch.object(setup.Path, 'home', return_value=root), \
+                    patch.object(setup.shutil, 'which', return_value=None), \
+                    patch.dict(os.environ), patch.object(setup, 'run') as run, \
+                    patch.object(setup.urllib.request, 'urlopen') as download:
+                setup.ensure_node(check=True)
+                self.assertEqual(os.environ['PATH'].split(os.pathsep)[0], str(bin_dir))
+                self.assertEqual(run.call_count, 2)
+                download.assert_not_called()
+
+    def test_node_check_never_installs(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(setup.Path, 'home', return_value=Path(tmp)), \
+                patch.object(setup.shutil, 'which', return_value=None), \
+                patch.object(setup.urllib.request, 'urlopen') as download:
+            with self.assertRaises(setup.SetupError):
+                setup.ensure_node(check=True)
+            download.assert_not_called()
+
     def test_explicit_paths_and_model_state_sidecar(self):
         with tempfile.TemporaryDirectory(prefix='motion space ') as tmp:
             root = Path(tmp)
@@ -42,6 +74,12 @@ class SetupTests(unittest.TestCase):
                 (models / (name + '_state.safetensors')).touch()
             with patch.object(setup, 'preference', side_effect=lambda key: models if key == 'MagentaRT_ModelFolderPath' else None):
                 self.assertEqual(setup.find_assets(None, root)[0].stem, 'mrt2_small')
+            saved = models / 'mrt2_base.mlxfn'
+            small = models / 'mrt2_small.mlxfn'
+            with patch.object(setup, 'preference', side_effect=lambda key: (
+                    models if key == 'MagentaRT_ModelFolderPath' else saved if key == 'Jam_ModelPath' else None)):
+                self.assertEqual(setup.find_assets(None, root)[0], saved.resolve())
+                self.assertEqual(setup.find_assets(small, root)[0], small.resolve())
 
     def test_no_destructive_changes_to_unowned_cache(self):
         with tempfile.TemporaryDirectory() as tmp:

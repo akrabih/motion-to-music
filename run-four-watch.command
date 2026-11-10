@@ -2,6 +2,8 @@
 # One entry point; creates its own environment and preserves the original setup.
 set -euo pipefail
 cd "$(dirname "$0")"
+mkdir -p "$HOME/Library/Logs/motion-to-music"
+exec > >(tee "$HOME/Library/Logs/motion-to-music/four-watch-launch.log") 2>&1
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "Run this launcher on your Apple Silicon Mac with MRT2 installed." >&2
   exit 1
@@ -18,6 +20,5 @@ fi
 # Make venv scripts (including cmake) and conventional Homebrew locations visible.
 export PATH="$PWD/.four-watch-venv/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 "$TASK_PYTHON" -m unittest discover -s tests -p 'test_four_watch*.py'
-# Native compiler subprocesses are logged for first-launch troubleshooting.
-mkdir -p "$HOME/Library/Logs/motion-to-music"
-"$TASK_PYTHON" tools/launch_four_watch.py "$@" 2>&1 | tee "$HOME/Library/Logs/motion-to-music/four-watch-launch.log"
+# Include dependency installation and tests in the same troubleshooting log.
+"$TASK_PYTHON" tools/launch_four_watch.py "$@"

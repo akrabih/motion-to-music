@@ -4,7 +4,7 @@ import secrets
 import socket
 import time
 
-PROTOCOL = 1
+PROTOCOL = 2
 
 
 class Bridge:

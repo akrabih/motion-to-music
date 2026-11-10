@@ -1,4 +1,4 @@
-"""Deterministic four-limb mapping. No audio, Bluetooth or GUI side effects."""
+"""Four sideways tilt controls for MRT2 Jam, with neutral and stale guards."""
 from dataclasses import dataclass, field
 import math
 
@@ -12,10 +12,9 @@ WATCHES = {
     'RF': 'M5StickC-IMU-00-R',
 }
 SCALE = (60, 62, 64, 65, 67, 69, 71, 72)
-CHORDS = ((48, 52, 55), (50, 53, 57), (52, 55, 59), (53, 57, 60),
-          (55, 59, 62), (57, 60, 64), (59, 62, 65))
-CHORD_NAMES = ('C', 'Dm', 'Em', 'F', 'G', 'Am', 'Bdim')
 STALE_SECONDS = 0.8
+NEUTRAL = 0.12
+STEP_TILT = 0.24
 
 
 @dataclass
@@ -25,14 +24,14 @@ class Limb:
     ready: bool = False
     armed: bool = False
     held: tuple = ()
-    index: int = -1
-    candidate: int = -1
-    candidate_since: float = 0.0
+    index: int = 0
+    direction: int = 0
+    next_step: float = 0.0
+    note_until: float = 0.0
     roll: float = 0.0
     pitch: float = 0.0
     battery: int = 255
     flip_x: bool = False
-    flip_y: bool = False
     status: str = 'Waiting for watch'
     count: int = 0
     started: float = None
@@ -40,14 +39,16 @@ class Limb:
     def release(self):
         self.held = ()
         self.armed = False
-        self.candidate = -1
+        self.direction = 0
+        self.note_until = 0
 
 
 class FourWatchMapping:
     def __init__(self):
         self.limbs = {role: Limb() for role in WATCHES}
-        self.x = self.y = 0.5
+        self.volume = -12.0
         self.guidance = 2.5
+        self.style_step = 0
         self.enabled = True
         self.last_tick = None
 
@@ -74,13 +75,11 @@ class FourWatchMapping:
 
     def feed(self, role, packet, now):
         limb = self.limbs[role]
-        expected_role = 0 if WATCHES[role].endswith('-L') else 1
-        if packet.role != expected_role:
+        if packet.role != (0 if WATCHES[role].endswith('-L') else 1):
             self.unavailable(role)
             limb.status = 'Wrong firmware L/R role for this device name'
             return
         if limb.last_sample is None or now - limb.last_sample > STALE_SECONDS:
-            # A stale/reconnected watch must recalibrate and return to neutral.
             limb.mapper = MotionMapper()
             self.calibrate(role, now)
             limb.started = now
@@ -89,71 +88,78 @@ class FourWatchMapping:
         limb.count += 1
         motion = limb.mapper.update(packet, now)
         limb.roll = motion.roll * (-1 if limb.flip_x else 1)
-        limb.pitch = motion.pitch * (-1 if limb.flip_y else 1)
+        limb.pitch = motion.pitch
         limb.battery = motion.battery
         limb.ready = limb.mapper.calibrated
         if not limb.ready:
             limb.release()
             limb.status = limb.mapper.calibration_error or 'Hold still for 1.5 seconds'
-            return
-        limb.status = 'READY'
-        if role not in ('RH', 'LF'):
-            return
-        if not self.enabled:
-            limb.release()
-            return
-        # Deliberately select ONLY when not holding. Sideways movement cannot
-        # alter a latched note/chord, including at the forward threshold.
-        if not limb.held:
-            count = len(SCALE) if role == 'RH' else len(CHORDS)
-            roll = clamp(limb.roll * 1.15 / math.radians(45), -1, 1)
-            target = (roll + 1) * (count - 1) / 2
-            candidate = int(clamp(int(target + 0.5), 0, count - 1))
-            if limb.index < 0:
-                limb.index = candidate
-            elif abs(target - limb.index) > 0.62:
-                if candidate != limb.candidate:
-                    limb.candidate, limb.candidate_since = candidate, now
-                elif now - limb.candidate_since >= 0.045:
-                    limb.index = candidate
-            else:
-                limb.candidate = -1
-        if limb.pitch <= 0.18:
-            limb.held = ()
-            limb.armed = True
-        elif limb.pitch >= 0.34 and limb.armed and not limb.held:
-            limb.held = (SCALE[limb.index],) if role == 'RH' else CHORDS[limb.index]
-            limb.armed = False
+        else:
+            limb.status = 'READY' if limb.armed else 'READY — return to neutral'
+
+    def active(self, role):
+        limb = self.limbs[role]
+        return self.enabled and limb.ready and limb.armed and abs(limb.roll) > NEUTRAL
+
+    def sync_controls(self, ack):
+        # Follow manual Jam slider changes while the matching watch is neutral.
+        for role, attr, key, lo, hi in (
+            ('RF', 'volume', 'volume', -60, 0),
+            ('LF', 'guidance', 'guidance', 0, 5),
+        ):
+            value = ack.get(key)
+            if not self.active(role) and isinstance(value, (int, float)) and math.isfinite(value):
+                setattr(self, attr, clamp(value, lo, hi))
 
     def tick(self, now):
         dt = 0 if self.last_tick is None else clamp(now - self.last_tick, 0, 0.1)
         self.last_tick = now
-        for limb in self.limbs.values():
+        for role, limb in self.limbs.items():
             if limb.last_sample is not None and now - limb.last_sample > STALE_SECONDS:
                 limb.release()
                 limb.ready = False
                 limb.status = 'STALE — waiting for fresh readings'
-        left = self.limbs['LH']
-        if self.enabled and left.ready:
-            # Tilt is a joystick velocity: neutral holds position. Positive
-            # forward pitch goes UP on screen. A 10% dead zone suppresses drift.
-            def velocity(v):
-                return math.copysign((abs(v) - 0.1) / 0.9, v) if abs(v) > 0.1 else 0
-            self.x = clamp(self.x + velocity(left.roll) * dt * 0.6)
-            self.y = clamp(self.y - velocity(left.pitch) * dt * 0.6)
-        right = self.limbs['RF']
-        target = 2.5 + 2.5 * right.pitch if right.ready else 2.5
-        self.guidance += (1 - math.exp(-dt / 0.2)) * (clamp(target, 0, 5) - self.guidance)
-        # Union preserves notes shared by melody and chord until BOTH release.
-        notes = sorted(set(self.limbs['RH'].held + self.limbs['LF'].held))
+            if not self.enabled or not limb.ready:
+                limb.release()
+                continue
+            if abs(limb.roll) <= NEUTRAL:
+                limb.armed = True
+                limb.direction = 0
+                limb.held = ()
+                limb.status = 'READY'
+            if not limb.armed:
+                continue
+            if role in ('RH', 'LH'):
+                direction = (1 if limb.roll > 0 else -1) if abs(limb.roll) >= STEP_TILT else 0
+                if direction and (direction != limb.direction or now >= limb.next_step):
+                    if role == 'RH':
+                        limb.index = int(clamp(limb.index + direction, 0, len(SCALE) - 1))
+                        limb.held = (SCALE[limb.index],)
+                        limb.note_until = now + 0.28
+                    else:
+                        self.style_step += direction
+                    limb.next_step = now + (0.40 if role == 'RH' else 0.90)
+                if direction:
+                    limb.direction = direction
+                if role == 'RH' and now >= limb.note_until:
+                    limb.held = ()
+            else:
+                velocity = math.copysign(max(0, abs(limb.roll) - NEUTRAL) / (1 - NEUTRAL), limb.roll)
+                if role == 'RF':
+                    self.volume = clamp(self.volume + velocity * dt * 18, -60, 0)
+                else:
+                    self.guidance = clamp(self.guidance + velocity * dt * 2.5, 0, 5)
         playing = self.enabled and any(limb.ready for limb in self.limbs.values())
-        return {'xy': [self.x, self.y], 'notes': notes if playing else [],
-                'guidance': self.guidance, 'playing': playing}
+        return {'notes': list(self.limbs['RH'].held) if playing else [],
+                'volume': self.volume, 'volume_active': self.active('RF'),
+                'guidance': self.guidance, 'guidance_active': self.active('LF'),
+                'style_step': self.style_step, 'playing': playing}
 
     def selection_label(self, role):
-        limb = self.limbs[role]
-        if role == 'RH' and limb.index >= 0:
-            return note_name(SCALE[limb.index])
-        if role == 'LF' and limb.index >= 0:
-            return CHORD_NAMES[limb.index]
-        return ''
+        if role == 'RH':
+            return note_name(SCALE[self.limbs[role].index])
+        if role == 'RF':
+            return 'Volume {:.1f} dB'.format(self.volume)
+        if role == 'LF':
+            return 'Notes strength {:.2f} / 5'.format(self.guidance)
+        return 'Previous style ← neutral → Next style'

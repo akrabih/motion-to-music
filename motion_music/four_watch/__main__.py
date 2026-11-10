@@ -1,4 +1,4 @@
-"""Four-watch performance UI; run through run-four-watch.command."""
+"""Four-watch Jam controls; run through run-four-watch.command."""
 import argparse
 import json
 import math
@@ -22,13 +22,7 @@ def demo_packet(role, t):
     roll = pitch = 0.0
     if t > 2:
         phase = t - 2
-        roll = 0.65 * math.sin(phase * (0.7 if role == 'LH' else 0.3))
-        if role == 'LH':
-            pitch = 0.5 * math.cos(phase * 0.4)
-        elif role == 'RF':
-            pitch = 0.5 * math.sin(phase * 0.3)
-        else:
-            pitch = 0.5 if phase % 4 > 1 else 0
+        roll = 0.65 * math.sin(phase * (0.7 if role == 'RH' else 0.3))
     return MotionPacket(math.sin(roll) * math.cos(pitch), -math.sin(pitch),
                         math.cos(roll) * math.cos(pitch), 0, 0, 0, int(t * 1000),
                         2, 0 if WATCHES[role].endswith('-L') else 1, 0, 75)
@@ -45,7 +39,7 @@ def main():
     pygame.display.init()
     pygame.font.init()
     screen = pygame.display.set_mode((1100, 730))
-    pygame.display.set_caption('Motion to Music — Four Watches' + (' — DEMO' if args.demo else ''))
+    pygame.display.set_caption('Motion to Music — Jam · Four Watches' + (' — DEMO' if args.demo else ''))
     font = pygame.font.Font(None, 25)
     small = pygame.font.Font(None, 21)
     title = pygame.font.Font(None, 36)
@@ -54,7 +48,6 @@ def main():
         settings = json.loads(SETTINGS.read_text())
         for role, limb in mapping.limbs.items():
             limb.flip_x = settings.get(role, {}).get('flip_x') is True
-            limb.flip_y = settings.get(role, {}).get('flip_y') is True
     except (OSError, ValueError, AttributeError):
         pass
     incoming = queue.Queue(maxsize=4096)
@@ -72,6 +65,8 @@ def main():
     selected = 'LH'
     started = time.monotonic()
     last_ready = False
+    transport_seq = 0
+    reported_status = {}
     demo_started = None
     model_deadline = started + 180
     try:
@@ -116,12 +111,11 @@ def main():
                             mapping.calibrate(role, now)
                     elif event.key == pygame.K_r:
                         mapping.calibrate(selected, now)
-                    elif event.key in (pygame.K_x, pygame.K_y):
+                    elif event.key == pygame.K_x:
                         limb = mapping.limbs[selected]
-                        attr = 'flip_x' if event.key == pygame.K_x else 'flip_y'
-                        setattr(limb, attr, not getattr(limb, attr))
+                        limb.flip_x = not limb.flip_x
                         mapping.calibrate(selected, now)
-                        SETTINGS.write_text(json.dumps({r: {'flip_x': l.flip_x, 'flip_y': l.flip_y}
+                        SETTINGS.write_text(json.dumps({r: {'flip_x': l.flip_x}
                                                         for r, l in mapping.limbs.items()}, indent=2))
             if args.demo:
                 if demo_started is None:
@@ -154,18 +148,33 @@ def main():
                                          lambda r, s: enqueue('status', r, s), lambda r: enqueue('lost', r))
             main._w_down = bool(keys[pygame.K_w])
             healthy = bridge.poll(now)
+            ack = bridge.ack
+            if ack.get('transport_seq', 0) > transport_seq:
+                transport_seq = ack['transport_seq']
+                if ack.get('transport_playing'):
+                    mapping.enabled = True
+                else:
+                    mapping.pause()
+            if healthy and not last_ready:
+                print('JAM MODEL + BRIDGE READY — four-watch controls are ready.', flush=True)
             if last_ready and not healthy:
+                print('MRT2 bridge interrupted; performance paused. Press Space after recovery.', flush=True)
                 mapping.pause()
             if not healthy:
-                for role in ('RH', 'LF'):
-                    mapping.limbs[role].release()
+                for limb in mapping.limbs.values():
+                    limb.release()
             last_ready = healthy
             if healthy:
                 model_deadline = now + 180
             if not healthy and now > model_deadline:
                 fatal = 'MRT2 did not become ready within 180s. See {}'.format(log_path)
                 running = False
+            mapping.sync_controls(ack)
             state = mapping.tick(now)
+            for role, limb in mapping.limbs.items():
+                if reported_status.get(role) != limb.status:
+                    print('{}: {}'.format(WATCHES[role], limb.status), flush=True)
+                    reported_status[role] = limb.status
             # Startup sends silent snapshots until BOTH UI and model acknowledge.
             bridge.send(dict(state, notes=state['notes'] if healthy else [],
                              playing=state['playing'] and healthy))
@@ -176,12 +185,11 @@ def main():
                     while label and face.size(label)[0] > width:
                         label = label[:-2] + '…'
                 screen.blit(face.render(label, True, color), pos)
-            text('Motion to Music  |  FOUR WATCHES' + ('  |  DEMO' if args.demo else ''), (28, 22), face=title)
-            ack = bridge.ack
-            status = 'MODEL + BRIDGE READY' if healthy else 'WAITING FOR MRT2 MODEL / UI'
+            text('Motion to Music  |  JAM · FOUR WATCHES' + ('  |  DEMO' if args.demo else ''), (28, 22), face=title)
+            status = 'JAM MODEL + BRIDGE READY' if healthy else 'WAITING FOR JAM MODEL / UI'
             text(status + ('  |  PAUSED' if not mapping.enabled else ''), (28, 65), (109, 224, 189))
-            text('X {:.2f}   Y {:.2f}   Note guidance {:.2f}/5   Frame {} ms'.format(
-                mapping.x, mapping.y, mapping.guidance, ack.get('frame_ms', '?')), (28, 98))
+            text('Style: {}  |  Volume {:.1f} dB  |  Notes {:.2f}/5'.format(
+                ack.get('prompt') or 'Loading…', mapping.volume, mapping.guidance), (28, 98), width=1040)
             for i, (role, name) in enumerate(WATCHES.items()):
                 limb = mapping.limbs[role]
                 x, y = 28 + (i % 2) * 540, 143 + (i // 2) * 210
@@ -189,26 +197,24 @@ def main():
                 pygame.draw.rect(screen, (32, 44, 61), rect, border_radius=12)
                 if role == selected:
                     pygame.draw.rect(screen, (109, 224, 189), rect, 2, border_radius=12)
-                names = {'LH': 'LEFT HAND — COLLIDER', 'RH': 'RIGHT HAND — NOTE',
-                         'LF': 'LEFT LEG — CHORD', 'RF': 'RIGHT LEG — GUIDANCE'}
+                names = {'LH': '01-L — STYLE ARROWS', 'RH': '01-R — PIANO SCALE',
+                         'LF': '00-L — NOTES STRENGTH', 'RF': '00-R — VOLUME'}
                 text('{}  {}'.format(i + 1, names[role]), (x + 16, y + 13))
                 text(name, (x + 16, y + 43), face=small)
                 text(limb.status[:66], (x + 16, y + 70), (109, 224, 189) if limb.ready else (255, 197, 121), small, width=480)
                 label = mapping.selection_label(role)
-                text(('LOCKED / HELD: ' if limb.held else 'Selection: ') + label if role in ('RH', 'LF')
-                     else ('X/Y joystick' if role == 'LH' else 'Backward: 0 | Neutral: 2.5 | Forward: 5'),
-                     (x + 16, y + 102), face=small)
+                text(('Playing: ' if limb.held else '') + label, (x + 16, y + 102), face=small, width=480)
                 text('Side {:+.2f}  Forward {:+.2f}  Battery {}'.format(limb.roll, limb.pitch,
                      '?' if limb.battery == 255 else '{}%'.format(limb.battery)), (x + 16, y + 132), face=small)
                 rate = limb.count / max(0.1, now - limb.started) if limb.started is not None else 0
                 if limb.last_sample is None or now - limb.last_sample > 0.8:
                     rate = 0
-                text('{:.0f} packets/s | Flip X: {}  Y: {}'.format(rate, limb.flip_x, limb.flip_y),
+                text('{:.0f} packets/s | Flip left/right: {}'.format(rate, limb.flip_x),
                      (x + 16, y + 158), face=small)
-            text('Hold all limbs still to calibrate. Return note/chord limbs to neutral before playing.', (28, 580), face=small)
-            text('1–4 Select watch   X/Y Flip selected axes   R Recalibrate selected   C Calibrate all', (28, 612), face=small)
+            text('Tilt RIGHT to increase / next; LEFT to decrease / previous. Neutral holds the setting.', (28, 580), face=small)
+            text('1–4 Select watch   X Flip left/right   R Recalibrate selected   C Calibrate all', (28, 612), face=small)
             text('Space Pause/resume   Esc Silence + pause   W Retry Bluetooth   Close window to quit', (28, 640), face=small)
-            text('Create/edit prompts in the separate Motion Collider window. Forward left-hand tilt moves UP.', (28, 678), face=small)
+            text('01-R plays the Jam piano. 01-L presses Jam style arrows. 00-R Volume. 00-L Notes strength.', (28, 678), face=small)
             pygame.display.flip()
             clock.tick(50)
         if fatal:
@@ -219,7 +225,8 @@ def main():
             try:
                 # Full snapshots plus native 800ms watchdog cover lost final packets.
                 for _ in range(3):
-                    bridge.send({'xy': [mapping.x, mapping.y], 'notes': [], 'guidance': 2.5, 'playing': False})
+                    bridge.send(dict(mapping.tick(time.monotonic()), notes=[], playing=False,
+                                     volume_active=False, guidance_active=False))
             finally:
                 bridge.close()
         if receiver:

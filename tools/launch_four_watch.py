@@ -8,6 +8,8 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.request
 
 from prepare_mrt2 import ROOT, UPSTREAM_SHA, prepare
 
@@ -16,13 +18,41 @@ class SetupError(RuntimeError):
     pass
 
 
+NODE_ARCHIVE = 'node-v22.23.4-darwin-arm64.tar.gz'
+NODE_SHA256 = 'c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428'
+
+
+def ensure_node(check=False):
+    if shutil.which('node') and shutil.which('npm'):
+        return
+    cache = Path.home() / 'Library/Caches/motion-to-music'
+    node = cache / NODE_ARCHIVE.removesuffix('.tar.gz')
+    bin_dir = node / 'bin'
+    if not (bin_dir / 'node').is_file() or not (bin_dir / 'npm').is_file():
+        if check:
+            raise SetupError('Node/npm is missing. Run without --check to install a verified local copy.')
+        cache.mkdir(parents=True, exist_ok=True)
+        print('Installing Node in the user cache (no Homebrew or administrator access required).', flush=True)
+        with tempfile.TemporaryDirectory(prefix='node-download-', dir=cache) as tmp:
+            archive = Path(tmp) / NODE_ARCHIVE
+            url = 'https://nodejs.org/dist/v22.23.4/' + NODE_ARCHIVE
+            with urllib.request.urlopen(url, timeout=60) as response, archive.open('wb') as target:
+                shutil.copyfileobj(response, target)
+            if hashlib.sha256(archive.read_bytes()).hexdigest() != NODE_SHA256:
+                raise SetupError('Node download checksum mismatch; refusing to install.')
+            run(['tar', '-xzf', archive, '-C', cache])
+    os.environ['PATH'] = str(bin_dir) + os.pathsep + os.environ.get('PATH', '')
+    run(['node', '--version'])
+    run(['npm', '--version'])
+
+
 def run(args, cwd=None, env=None):
     print('+ ' + ' '.join(str(a) for a in args), flush=True)
     subprocess.run([str(a) for a in args], cwd=cwd, env=env, check=True)
 
 
 def preference(key):
-    for domain in ('com.google.mrt2.collider', 'com.google.mrt2.jam'):
+    for domain in ('org.motiontomusic.jam', 'com.google.mrt2.jam'):
         result = subprocess.run(['defaults', 'read', domain, key], text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         if result.returncode == 0 and result.stdout.strip():
@@ -50,9 +80,6 @@ def find_assets(model_override=None, resources_override=None):
         for folder in search:
             candidates.extend(folder.glob('*/*.mlxfn'))
             candidates.extend(folder.glob('*.mlxfn'))
-        selected = preference('Collider_ModelPath')
-        if selected:
-            candidates.append(selected)
         selected_jam = preference('Jam_ModelPath')
         if selected_jam:
             candidates.append(selected_jam)
@@ -60,6 +87,9 @@ def find_assets(model_override=None, resources_override=None):
                         key=lambda p: ('small' not in str(p).lower(), 'mrt2' not in str(p).lower(), str(p)))
     if not candidates:
         raise SetupError('No exported MRT2 .mlxfn model was found. Set MOTION_MODEL to the model file or its folder.')
+    saved_jam = preference('Jam_ModelPath')
+    if not model_override and saved_jam and saved_jam.resolve() in candidates:
+        return saved_jam.resolve(), resources
     return candidates[0], resources
 
 
@@ -94,18 +124,18 @@ def build(cache):
         marker.write_text('Isolated build cache for motion-to-music. No user sources.\n')
         run(['git', 'init', '-q', source])
         run(['git', '-C', source, 'remote', 'add', 'origin', 'https://github.com/magenta/magenta-realtime.git'])
-    app = source / 'build/Motion Collider.app'
+    app = source / 'build/Motion Jam.app'
     def valid_bundle():
         try:
             info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
             return ((app / 'Contents/MacOS' / info['CFBundleExecutable']).is_file()
                     and (app / 'Contents/MacOS/mlx.metallib').is_file()
-                    and (app / 'Contents/Resources/collider_ui/index.html').is_file())
+                    and (app / 'Contents/Resources/jam_ui/index.html').is_file())
         except (OSError, ValueError, KeyError):
             return False
     inputs = [ROOT / 'tools/prepare_mrt2.py', ROOT / 'native/MotionWatchBridge.h', ROOT / 'native/MotionWatchBridge.mm']
     fingerprint = hashlib.sha256(UPSTREAM_SHA.encode() + b''.join(p.read_bytes() for p in inputs)).hexdigest()
-    stamp = source / '.motion-build-hash'
+    stamp = source / '.motion-jam-build-hash'
     if valid_bundle() and stamp.exists() and stamp.read_text() == fingerprint:
         run(['codesign', '--verify', '--deep', app])
         return app
@@ -122,7 +152,7 @@ def build(cache):
     build_env = dict(os.environ)
     build_env.pop('MAGENTART_DEVELOPER_ID', None)
     run([sys.executable, '-m', 'cmake', '-S', source, '-B', source / 'build', '-DCMAKE_BUILD_TYPE=Release', '-DCODESIGN_IDENTITY=-'], env=build_env)
-    run([sys.executable, '-m', 'cmake', '--build', source / 'build', '--target', 'deploy_mrt2_collider', '-j', '4'])
+    run([sys.executable, '-m', 'cmake', '--build', source / 'build', '--target', 'deploy_mrt2_jam', '-j', str(min(12, os.cpu_count() or 4))])
     if not valid_bundle():
         raise SetupError('Native build did not produce {}'.format(app))
     run(['codesign', '--verify', '--deep', app])
@@ -150,11 +180,7 @@ def main():
         Path(os.environ['MOTION_MODEL']) if os.environ.get('MOTION_MODEL') else None,
         Path(os.environ['MOTION_RESOURCES']) if os.environ.get('MOTION_RESOURCES') else None)
     print('Model: {}\nResources: {}'.format(model, resources), flush=True)
-    # Homebrew is used only when Node is missing; the existing node/npm wins.
-    if not shutil.which('npm'):
-        if args.check or not shutil.which('brew'):
-            raise SetupError('Node/npm is missing. Install Node.js (or Homebrew), then rerun.')
-        run(['brew', 'install', 'node'])
+    ensure_node(check=args.check)
     if args.check:
         print('Prerequisites found. Native compilation and hardware still need testing.')
         return 0

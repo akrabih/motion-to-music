@@ -18,7 +18,7 @@ class LoopTests(unittest.TestCase):
     def test_demo_loop_handshake_snapshots_and_clean_exit(self):
         with tempfile.TemporaryDirectory(prefix='motion test ') as tmp:
             root = Path(tmp)
-            app = root / 'Fake Collider.app'
+            app = root / 'Fake Jam.app'
             (app / 'Contents/MacOS').mkdir(parents=True)
             (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'fake'}))
             target = app / 'Contents/MacOS/fake'
@@ -33,7 +33,7 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
         data, peer = s.recvfrom(8192)
         p = json.loads(data)
         log.write(json.dumps(p) + '\\n')
-        s.sendto(json.dumps(dict(v=1, token=p['token'], seq=p['seq'], ready=True)).encode(), peer)
+        s.sendto(json.dumps(dict(v=2, token=p['token'], seq=p['seq'], ready=True)).encode(), peer)
 ''')
             target.write_text('#!/bin/sh\nexec {} {}\n'.format(shlex.quote(sys.executable), shlex.quote(str(fixture))))
             target.chmod(0o755)
@@ -54,7 +54,7 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                 def calibrated_demo(role, _elapsed):
                     # This integration test covers transport/rendering, not
                     # wall-clock choreography. Hold neutral until calibration
-                    # is confirmed, then make one deliberate forward gesture.
+                    # is confirmed, then make one deliberate sideways gesture.
                     ready = diagnostics and all(limb[0] for limb in diagnostics[-1][2].values())
                     return original_demo(role, 3.5 if ready else 0)
                 def finish():
