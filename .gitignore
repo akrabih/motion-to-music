@@ -5,4 +5,5 @@ recordings/
 .motion-music.json
 
 .four-watch.json
+.four-watch.lock
 .four-watch-venv/

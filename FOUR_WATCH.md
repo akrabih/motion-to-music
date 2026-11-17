@@ -1,114 +1,101 @@
-# Four watches → MRT2 Jam
+# Four watches → Motion Jam
 
-From the project folder on your Apple Silicon Mac:
+Run `bash run-four-watch.command` from the project folder. The launcher opens
+the watch dashboard and the isolated Motion Jam app with your saved model.
 
-```bash
-bash run-four-watch.command
-```
+## Final performance mapping
 
-The launcher opens **Motion Jam** (the MRT2 Jam interface) and a watch dashboard.
-It uses your saved Jam model selection and starts with your existing Jam
-settings. A separate app in your user cache receives the watch controls;
-your installed Jam application remains available.
-
-## Watch mappings
-
-All four controls use **sideways tilt**. Forward/backward tilt has no musical
-mapping. Hold all watches still for 1.5 seconds to calibrate, then return them
-to neutral before playing.
-
-| Watch | Tilt right | Tilt left | At neutral |
+| Watch | Wear it on | Gesture | Musical result |
 | --- | --- | --- | --- |
-| **M5StickC-IMU-01-R** | Play the next higher piano note | Play the next lower piano note | Release the piano key; keep the selected pitch |
-| **M5StickC-IMU-00-R** | Increase Jam **Volume** | Decrease Jam **Volume** | Hold the volume |
-| **M5StickC-IMU-01-L** | Press the **next style** arrow | Press the **previous style** arrow | Keep the selected style |
-| **M5StickC-IMU-00-L** | Increase **Notes strength** | Decrease **Notes strength** | Hold Notes strength |
+| M5StickC-IMU-00-L | Left ankle/foot | Lift and land | Next actual Jam style preset, once per detected landing |
+| M5StickC-IMU-00-R | Right ankle/foot | Lift and land | Next chord: C → Am → F → G → C |
+| M5StickC-IMU-01-R | Right wrist | Wave like a conductor | Separate melody attacks; wrist direction selects notes from the current chord |
+| M5StickC-IMU-01-L | Left wrist | Wave gently or energetically | Smooth note adherence: gentle movement lets Jam interpret more freely; stronger movement follows the dancer's notes more closely |
 
-01-R steps through **C4, D4, E4, F4, G4, A4, B4, C5** and highlights the
-corresponding key in Jam. One tilt steps once; holding the tilt repeats every
-0.4 seconds. Each note lasts up to 0.28 seconds, and neutral releases it.
-01-L uses Jam's actual preset arrows, including the current Jam/Solo preset
-list. Holding a tilt repeats every 0.9 seconds. It changes the preset text,
-not the Style strength slider. If you've typed “saxophone”, the arrows move
-from the current preset-list position just as clicking them does.
+Left-foot landings change the actual style text, for example from Dubstep Wobble
+Bass Synth to the next preset. They never select a chord. Right-foot landings
+never select a style. Impact strength no longer chooses the chord: each right
+landing advances a predictable progression. The chord stays held until the next
+right-foot landing, a disconnect, pause, or silence. Melody notes match the
+current chord, so the two musical parts stay related.
 
-Volume changes gradually between −60 and 0 dB. Notes strength changes gradually
-between 0 and 5; this is the **Notes** slider, rather than a number of notes or
-a chord selector. When those watches are neutral, manual slider changes in Jam
-are picked up by the dashboard, so the next tilt starts at the displayed value.
+There is no separate jump command. Landing on both feet performs both ordinary
+foot actions: one style change and one chord change.
 
-The piano is the note input to the generative Jam model. Its sound follows the
-selected style; a saxophone style can produce saxophone-like output from the
-piano keys. Jam/Solo mode and the Style strength slider remain available in Jam.
+The hands use movement intensity for conducting, rather than requiring a held
+left/right pose. Right-hand waves play notes with a 0.22 second duration and
+roughly 0.32–0.42 seconds between attacks. Stronger movement makes that cadence
+slightly faster. Direction selects among the chord tones. A hand held still
+stops generating melody after the motion filter settles.
 
-## Start testing
+Left-hand movement changes Notes strength smoothly within 2.5–4.0 and returns
+toward 2.5 at rest. It does not change volume, style, or Chaos. **Volume and
+Chaos remain manual Jam controls**. Notes strength is owned by the left hand
+while it is connected, armed, and enabled. Jam/Solo mode can affect how the
+model interprets this guidance.
 
-1. Close other watch receivers and earlier Jam/Collider sessions.
-2. Turn on all four watches with the exact names above and run the command.
-3. Allow Bluetooth for Terminal/Python if macOS asks.
-4. Hold still until each watch says **READY** and the banner says
-   **JAM MODEL + BRIDGE READY**.
-5. Tilt 01-R right/left to play. Test Volume with 00-R, style arrows with 01-L,
-   and Notes strength with 00-L.
+## Start playing
 
-If a watch's right/left direction is reversed, select its dashboard panel with
-**1–4**, press **X**, then hold still to recalibrate. The flip is saved locally.
-Missing watches stay visibly unavailable; there is no simulated fallback.
+1. Close other watch receivers. Turn on the four watches with the names above.
+2. Run the launcher and allow Bluetooth if requested.
+3. Briefly settle hands and feet (about a tenth of a second) to arm them.
+   There is no long stillness calibration that can leave an instrument blocked.
+4. Wait for **JAM MODEL + BRIDGE READY**.
+5. Lift and land the left foot: watch the style text change.
+6. Lift and land the right foot: watch the chord label and piano keys change.
+7. Wave the right hand for melody; wave the left hand for expression.
 
-## Controls and recovery
+The dashboard displays each sensor's packet rate, foot acceleration, landing
+counts, current chord/style action, and hand wave energy. The log records each
+recognized foot landing. Acceleration-based estimates cannot track absolute
+hand position; vigorous rotations also contribute to movement estimates.
 
-- **Space** pauses/resumes; **Esc** silences and pauses.
-- **C** recalibrates all watches; **R** recalibrates the selected watch.
-- **W** retries all Bluetooth connections.
-- Jam's **Play/Pause** button also controls the watch session.
-- Closing the dashboard stops its receiver and child Jam process.
+The default foot threshold is **1.3 g**, including gravity. A landing requires a
+rapid increase of at least 0.2 g within 80 ms. A foot must settle near 1 g for
+80 ms to re-arm, and triggers on the same foot are at least 280 ms apart to
+reject bounce. No firmware change is needed. A disconnected/missing watch
+remains unavailable; there is no simulated fallback.
 
-After pause, calibration, or a connection loss, return a watch to neutral before
-using it again. A stale watch stops affecting its control after 0.8 seconds;
-a lost piano watch releases its key. Loss of the Python/native heartbeat also
-releases keys and pauses Jam after 0.8 seconds. Resume with Space after recovery.
+## Controls
 
-## Setup and logs
+- **Space**: pause/resume. **Esc**: silence and pause.
+- **1–4**: select a watch. **R**: reset selected sensor reference. **C**: reset all.
+- **[ / ]**: lower/raise foot threshold (1.3–3.0 g); saved locally.
+- **W**: reconnect watches.
+- Jam's Play/Pause also controls the watch session.
+- Closing the dashboard stops its receiver and child Jam app.
 
-Requires native ARM Python 3.9–3.13, macOS 14+, Xcode with a working Metal
-compiler, Git, and existing MRT2 resources and exported model files (including
-the `_state.safetensors` sidecar). Node is installed into the user cache with a
-verified checksum if it is missing. The first build compiles a pinned upstream
-Jam variant; subsequent runs reuse it.
+After pause/reconnect, settle each watch briefly before performing again.
+Streams over 0.8 seconds old stop controlling music and release their notes.
+Foot/hand sample gaps over 120 ms require re-arming. The native heartbeat
+watchdog releases notes and pauses audio if the controller disappears.
 
-The saved Jam model wins when available. Otherwise the Small model is preferred.
-Custom paths can be supplied without changing your installed apps:
+## Setup and verification
 
-```bash
-MOTION_MODEL="/path/to/model.mlxfn" MOTION_RESOURCES="/path/to/resources" bash run-four-watch.command
-```
-
-`--check` checks prerequisites without building or connecting. `--demo` uses
-clearly labelled simulated watches with real Jam inference; it is not a
-Bluetooth test.
-
-Launcher log: `~/Library/Logs/motion-to-music/four-watch-launch.log`.
-The native log path is printed at startup. Terminal logs identify each watch
-as it connects, calibrates, or loses its stream.
-
-## Verification
-
-84 automated tests pass. Native Jam compilation, the TypeScript/Vite interface
-build, code signing, model loading, authenticated bridge readiness, Volume,
-Notes strength, next/previous preset navigation, repeated snapshot handling,
-and piano note on/off have been exercised on this Mac. The native smoke test
-uses simulated controls and does not verify Bluetooth or audible output:
+Requires native ARM Python 3.9–3.13, macOS 14+, Xcode/Metal compiler, and existing
+MRT2 resources and exported model files including their `_state.safetensors`
+sidecars. The launcher reuses its isolated native build and your saved model.
+Use `--check` for prerequisites; `--demo` explicitly simulates watch movements.
 
 ```bash
-# Close the watch session first.
+bash run-four-watch.command --step-threshold 1.3
+.venv/bin/python -m unittest discover -s tests -v
+# Close the watch session before running the real native smoke test:
 .four-watch-venv/bin/python tools/check_jam.py
 ```
 
-All four real watches connected concurrently and reached READY on this Mac.
-Physical tilt directions and audible output still need a live play test.
-Acceleration-based tilt estimates can be disturbed by vigorous
-motion; calibrate in the actual wearing position and start with deliberate tilts.
+Custom resource/model locations can be supplied through `MOTION_MODEL` and
+`MOTION_RESOURCES`. Logs are in
+`~/Library/Logs/motion-to-music/four-watch-launch.log`; the native startup log
+path is also printed there.
 
-The original two-watch instrument remains available with
-`.venv/bin/python -m motion_music` at commit
-`94beb2e1f4f9d19b6575772d8e42ac5d99362a28`.
+Tests cover independent style/chord landings, debounce, progression, sustained
+harmony, chord-matched melody, bounded conducting expression, pause, disconnect,
+and the rendered controller/UDP loop. The native smoke test verifies actual
+preset navigation and engine controls using simulated data. Audible results
+and physical wearing still require a live dance test: Jam is generative and
+can interpret the note inputs with its own latency and musical choices.
+
+The earlier all-tilt version is saved at GitHub tag
+[`checkpoint-2026-11-17`](https://github.com/akrabih/motion-to-music/tree/checkpoint-2026-11-17).
+The original two-watch mode remains available with `.venv/bin/python -m motion_music`.

@@ -3,6 +3,7 @@
 This verifies the Python path only; the fixture is not an MRT2 inference engine.
 """
 import os
+import math
 from pathlib import Path
 import plistlib
 import shlex
@@ -51,22 +52,37 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                     diagnostics.append((state, mapping.enabled, {r: (l.ready, l.status, l.pitch, l.armed) for r, l in mapping.limbs.items()}))
                     return state
                 original_demo = performance.demo_packet
+                gesture_started = None
                 def calibrated_demo(role, _elapsed):
-                    # This integration test covers transport/rendering, not
-                    # wall-clock choreography. Hold neutral until calibration
-                    # is confirmed, then make one deliberate sideways gesture.
-                    ready = diagnostics and all(limb[0] for limb in diagnostics[-1][2].values())
-                    return original_demo(role, 3.5 if ready else 0)
+                    nonlocal gesture_started
+                    from dataclasses import replace
+                    # Calibrate first, then send actual acceleration gestures
+                    # through the rendered controller and UDP snapshots.
+                    ready = diagnostics and all(limb[0] and limb[3] for limb in diagnostics[-1][2].values())
+                    if not ready:
+                        return original_demo(role, 0)
+                    if gesture_started is None:
+                        gesture_started = time.monotonic()
+                    elapsed = time.monotonic() - gesture_started
+                    if role in ('LH', 'RH'):
+                        return original_demo(role, 2 + elapsed if elapsed > 0.2 else 0)
+                    magnitude = 1.0
+                    if role == 'LF' and 0.30 <= elapsed < 0.34:
+                        magnitude = 1.9
+                    elif role == 'RF' and 0.80 <= elapsed < 0.84:
+                        magnitude = 2.8
+                    elif role == 'RF' and 1.30 <= elapsed < 1.34:
+                        magnitude = 1.9
+                    return replace(original_demo(role, 0), az=magnitude)
                 def finish():
                     deadline = time.monotonic() + 8
                     while not pygame.display.get_init() and time.monotonic() < deadline:
                         time.sleep(0.01)
                     import json
-                    # Wait for an observed held-note snapshot rather than racing
-                    # the demo's first trigger against a wall-clock sleep.
+                    # Finish only after the jump style change reaches transport.
                     while time.monotonic() < deadline:
                         try:
-                            if any(json.loads(line).get('notes') for line in capture.read_text().splitlines()):
+                            if any({45, 48, 52}.issubset(json.loads(line).get('notes', [])) for line in capture.read_text().splitlines()):
                                 break
                         except (OSError, ValueError):
                             pass
@@ -75,7 +91,9 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                 thread = threading.Thread(target=finish, daemon=True)
                 thread.start()
                 args = ['four-watch', '--demo', '--app', str(app), '--model', str(root / 'model'), '--resources', str(root)]
-                with patch.object(sys, 'argv', args), patch.object(FourWatchMapping, 'tick', observe), patch.object(performance, 'demo_packet', calibrated_demo):
+                with patch.object(sys, 'argv', args), patch.object(FourWatchMapping, 'tick', observe), \
+                        patch.object(performance, 'demo_packet', calibrated_demo), \
+                        patch.object(performance, 'SETTINGS', root / 'test-settings.json'):
                     self.assertEqual(main(), 0)
                 thread.join(timeout=5)
             import json
@@ -84,6 +102,12 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
             self.assertFalse(snapshots[0]['playing'])
             self.assertTrue(any(p['playing'] for p in snapshots))
             self.assertTrue(any(p['notes'] for p in snapshots), diagnostics[-3:])
+            self.assertTrue(any({48, 52, 55}.issubset(p['notes']) for p in snapshots), 'C foot chord missing')
+            self.assertTrue(any({45, 48, 52}.issubset(p['notes']) for p in snapshots), 'Am foot chord missing')
+            self.assertTrue(any(any(60 <= n <= 72 for n in p['notes']) for p in snapshots if len(p['notes']) == 1), 'Hand melody missing')
+            self.assertTrue(any(p['guidance_active'] for p in snapshots), 'Conductor expression missing')
+            self.assertTrue(all(not p['volume_active'] for p in snapshots))
+            self.assertEqual(max(p['style_step'] for p in snapshots), 1)
             self.assertEqual(sorted(set(p['seq'] for p in snapshots)), [p['seq'] for p in snapshots])
 
 

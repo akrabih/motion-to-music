@@ -3,10 +3,15 @@
 **Four watches → MRT2 Jam.** From this folder on your Apple Silicon Mac,
 run `bash run-four-watch.command`.
 
-01-R plays the piano scale, 00-R changes Volume, 01-L presses the style arrows,
-and 00-L changes Notes strength. All four use right/left tilt.
+00-L changes style on each left-foot landing. 00-R advances chords through
+C → Am → F → G on right-foot landings. 01-R waves play a melody matched to the
+current chord; 01-L waves conduct note adherence with smooth, bounded expression.
+Chaos and Volume stay manual. Briefly settle each watch, then dance.
 See [the four-watch guide](FOUR_WATCH.md) for setup, controls and verification.
 The launcher builds a separate Jam app and uses your saved Jam model selection.
+
+The previous all-tilt version is saved at GitHub tag
+[`checkpoint-2026-11-17`](https://github.com/akrabih/motion-to-music/tree/checkpoint-2026-11-17).
 
 The original two-watch setup is preserved at commit
 [`94beb2e`](https://github.com/akrabih/motion-to-music/commit/94beb2e1f4f9d19b6575772d8e42ac5d99362a28)

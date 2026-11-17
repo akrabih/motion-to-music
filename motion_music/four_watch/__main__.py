@@ -1,5 +1,6 @@
 """Four-watch Jam controls; run through run-four-watch.command."""
 import argparse
+import fcntl
 import json
 import math
 import os
@@ -18,13 +19,21 @@ SETTINGS = Path(__file__).resolve().parents[2] / '.four-watch.json'
 
 
 def demo_packet(role, t):
-    # Explicit simulated data, including stillness for initial calibration.
+    # Explicit simulation: conducting waves, left-foot style, right-foot chord changes.
     roll = pitch = 0.0
+    magnitude = 1.0
+    swing = 0.0
     if t > 2:
         phase = t - 2
-        roll = 0.65 * math.sin(phase * (0.7 if role == 'RH' else 0.3))
-    return MotionPacket(math.sin(roll) * math.cos(pitch), -math.sin(pitch),
-                        math.cos(roll) * math.cos(pitch), 0, 0, 0, int(t * 1000),
+        if role in ('LH', 'RH'):
+            roll = 0.8 * math.sin(phase * 1.8)
+        else:
+            cycle = phase % 8
+            for at, peak, foot in ((0.8, 1.9, 'LF'), (2.0, 2.8, 'RF'), (3.2, 4.1, 'LF')):
+                if role == foot:
+                    magnitude += (peak - 1) * math.exp(-((cycle - at) / 0.035) ** 2)
+    return MotionPacket(swing + magnitude * math.sin(roll) * math.cos(pitch), -magnitude * math.sin(pitch),
+                        magnitude * math.cos(roll) * math.cos(pitch), 0, 0, 0, int(t * 1000),
                         2, 0 if WATCHES[role].endswith('-L') else 1, 0, 75)
 
 
@@ -34,7 +43,18 @@ def main():
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--resources', type=Path, required=True)
     parser.add_argument('--demo', action='store_true', help='SIMULATED watches; never substituted for real data')
+    parser.add_argument('--step-threshold', type=float, help='Foot impact threshold in g, 1.3–3.0 (default 1.3)')
     args = parser.parse_args()
+    if args.step_threshold is not None and not 1.3 <= args.step_threshold <= 3.0:
+        parser.error('--step-threshold must be between 1.3 and 3.0 g')
+    # Watches can belong to only one receiver. Keep the lock open for this
+    # session; the OS releases it even if the process is interrupted.
+    instance_lock = SETTINGS.with_suffix('.lock').open('a+')
+    try:
+        fcntl.flock(instance_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        instance_lock.close()
+        raise RuntimeError('Motion Music is already running. Use the existing watch dashboard and press W to reconnect, or close it before launching again.')
     import pygame
     pygame.display.init()
     pygame.font.init()
@@ -46,10 +66,14 @@ def main():
     mapping = FourWatchMapping()
     try:
         settings = json.loads(SETTINGS.read_text())
-        for role, limb in mapping.limbs.items():
-            limb.flip_x = settings.get(role, {}).get('flip_x') is True
+        mapping.set_step_threshold(settings.get('step_threshold', 1.3))
     except (OSError, ValueError, AttributeError):
         pass
+    if args.step_threshold is not None:
+        mapping.set_step_threshold(args.step_threshold)
+    def save_settings():
+        settings = {'step_threshold': mapping.step_threshold}
+        SETTINGS.write_text(json.dumps(settings, indent=2))
     incoming = queue.Queue(maxsize=4096)
     def enqueue(*event):
         try:
@@ -67,6 +91,7 @@ def main():
     last_ready = False
     transport_seq = 0
     reported_status = {}
+    reported_steps = {role: 0 for role in ('LF', 'RF')}
     demo_started = None
     model_deadline = started + 180
     try:
@@ -111,12 +136,9 @@ def main():
                             mapping.calibrate(role, now)
                     elif event.key == pygame.K_r:
                         mapping.calibrate(selected, now)
-                    elif event.key == pygame.K_x:
-                        limb = mapping.limbs[selected]
-                        limb.flip_x = not limb.flip_x
-                        mapping.calibrate(selected, now)
-                        SETTINGS.write_text(json.dumps({r: {'flip_x': l.flip_x}
-                                                        for r, l in mapping.limbs.items()}, indent=2))
+                    elif event.key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
+                        mapping.set_step_threshold(mapping.step_threshold + (0.1 if event.key == pygame.K_RIGHTBRACKET else -0.1))
+                        save_settings()
             if args.demo:
                 if demo_started is None:
                     demo_started = now
@@ -161,8 +183,7 @@ def main():
                 print('MRT2 bridge interrupted; performance paused. Press Space after recovery.', flush=True)
                 mapping.pause()
             if not healthy:
-                for limb in mapping.limbs.values():
-                    limb.release()
+                mapping.disarm()
             last_ready = healthy
             if healthy:
                 model_deadline = now + 180
@@ -175,6 +196,9 @@ def main():
                 if reported_status.get(role) != limb.status:
                     print('{}: {}'.format(WATCHES[role], limb.status), flush=True)
                     reported_status[role] = limb.status
+                if role in reported_steps and reported_steps[role] != limb.strikes:
+                    print('{}: STEP — {}'.format(WATCHES[role], mapping.selection_label(role)), flush=True)
+                    reported_steps[role] = limb.strikes
             # Startup sends silent snapshots until BOTH UI and model acknowledge.
             bridge.send(dict(state, notes=state['notes'] if healthy else [],
                              playing=state['playing'] and healthy))
@@ -197,24 +221,26 @@ def main():
                 pygame.draw.rect(screen, (32, 44, 61), rect, border_radius=12)
                 if role == selected:
                     pygame.draw.rect(screen, (109, 224, 189), rect, 2, border_radius=12)
-                names = {'LH': '01-L — STYLE ARROWS', 'RH': '01-R — PIANO SCALE',
-                         'LF': '00-L — NOTES STRENGTH', 'RF': '00-R — VOLUME'}
+                names = {'LH': '01-L — CONDUCTOR EXPRESSION', 'RH': '01-R — CONDUCTOR MELODY',
+                         'LF': '00-L — STEP TO CHANGE STYLE', 'RF': '00-R — RIGHT FOOT CHORDS'}
                 text('{}  {}'.format(i + 1, names[role]), (x + 16, y + 13))
                 text(name, (x + 16, y + 43), face=small)
                 text(limb.status[:66], (x + 16, y + 70), (109, 224, 189) if limb.ready else (255, 197, 121), small, width=480)
                 label = mapping.selection_label(role)
                 text(('Playing: ' if limb.held else '') + label, (x + 16, y + 102), face=small, width=480)
-                text('Side {:+.2f}  Forward {:+.2f}  Battery {}'.format(limb.roll, limb.pitch,
-                     '?' if limb.battery == 255 else '{}%'.format(limb.battery)), (x + 16, y + 132), face=small)
+                battery = '?' if limb.battery == 255 else '{}%'.format(limb.battery)
+                detail = ('Acceleration {:.2f} g | Battery {}'.format(limb.magnitude, battery)
+                          if role in ('LF', 'RF') else 'Wave energy {:.0%} | Battery {}'.format(limb.energy, battery))
+                text(detail, (x + 16, y + 132), face=small)
                 rate = limb.count / max(0.1, now - limb.started) if limb.started is not None else 0
                 if limb.last_sample is None or now - limb.last_sample > 0.8:
                     rate = 0
-                text('{:.0f} packets/s | Flip left/right: {}'.format(rate, limb.flip_x),
-                     (x + 16, y + 158), face=small)
-            text('Tilt RIGHT to increase / next; LEFT to decrease / previous. Neutral holds the setting.', (28, 580), face=small)
-            text('1–4 Select watch   X Flip left/right   R Recalibrate selected   C Calibrate all', (28, 612), face=small)
+                action = 'Lift and land → next style' if role == 'LF' else ('Lift and land → next chord' if role == 'RF' else 'Wave freely; briefly settle to arm')
+                text('{:.0f} packets/s | {}'.format(rate, action), (x + 16, y + 158), face=small)
+            text('LEFT foot: next style. RIGHT foot: C → Am → F → G. Hands: conduct melody and expression.', (28, 580), face=small)
+            text('1–4 Select   R / C Calibrate selected / all   [ / ] Lower / raise impact threshold', (28, 612), face=small)
             text('Space Pause/resume   Esc Silence + pause   W Retry Bluetooth   Close window to quit', (28, 640), face=small)
-            text('01-R plays the Jam piano. 01-L presses Jam style arrows. 00-R Volume. 00-L Notes strength.', (28, 678), face=small)
+            text('01-R waves play chord-matched melody. 01-L waves shape expression. Chaos / Volume: manual.', (28, 678), face=small)
             pygame.display.flip()
             clock.tick(50)
         if fatal:
@@ -241,6 +267,7 @@ def main():
         if log:
             log.close()
         pygame.quit()
+        instance_lock.close()
 
 
 if __name__ == '__main__':

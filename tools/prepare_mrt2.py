@@ -103,6 +103,11 @@ def prepare_jam(source):
             if (!owner) return @{};
             return @{@"volume": @(owner.engine->get_volume_db()),
                      @"guidance": @([owner readParamFromEngine:4]),
+                     @"temperature": @([owner readParamFromEngine:0]),
+                     @"topk": @([owner readParamFromEngine:1]),
+                     @"chaos": @(MIN(1.0f, MAX(0.0f, ([owner readParamFromEngine:0] <= 1.0f
+                         ? [owner readParamFromEngine:0] - 0.5f
+                         : 0.5f + ([owner readParamFromEngine:0] - 1.0f) / 2.0f)))),
                      @"prompt": owner->_currentPromptText ?: @""};
         } update:^(NSDictionary* state) {
             JamAppController* owner = weakSelf;
@@ -142,9 +147,11 @@ def prepare_jam(source):
     patch(ui, '  const handleRockerLeft =', '''  const motionNavigate = useRef(navigatePreset);
   motionNavigate.current = navigatePreset;
   const motionStyleStep = useRef(0);
+  const [motionChaos, setMotionChaos] = useState(0.5);
 
   const handleRockerLeft =''')
     patch(ui, '    window.updateState = (state: any) => {', '''    window.updateState = (state: any) => {
+      if (typeof state.motionChaos === 'number') setMotionChaos(state.motionChaos);
       if (Number.isInteger(state.motionStyleStep) && promptInitialized.current) {
         const delta = state.motionStyleStep - motionStyleStep.current;
         motionStyleStep.current = state.motionStyleStep;
@@ -161,6 +168,22 @@ def prepare_jam(source):
     # The dedicated watch UI has no MIDI selector; remove its unused bindings.
     patch(ui, 'MagentaDropdown, MidiSelector,', 'MagentaDropdown,')
     patch(ui, '  const selectedMidiValue = keyboardMidiEnabled ? 0 : (midiSources.find(s => s.connected)?.endpoint ?? 0xFFFFFFFF);', '')
+
+
+    patch(ui, '                label="Chaos"', '                label="Chaos"\n                value={motionChaos}')
+    elastic = jam / 'ui/src/JamSliderElastic.tsx'
+    patch(elastic, '  label: string;', '  label: string;\n  value?: number;')
+    patch(elastic, '  label,\n', '  label,\n  value,\n')
+    patch(elastic, '  // Keep ref in sync for animation callback', """  useEffect(() => {
+    if (value === undefined) return;
+    if (animRef.current) cancelAnimationFrame(animRef.current);
+    animRef.current = null;
+    const next = Math.max(0, Math.min(1, value));
+    setFraction(next);
+    fractionRef.current = next;
+  }, [value]);
+
+  // Keep ref in sync for animation callback""")
 
 
 if __name__ == '__main__':

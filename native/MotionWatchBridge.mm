@@ -107,6 +107,8 @@ static BOOL numberInRange(id value, double low, double high) {
             desired[[note intValue]] = YES;
         }
         if (!valid) continue;
+        if ((p[@"chaos"] || p[@"chaos_active"]) &&
+            (!numberInRange(p[@"chaos"], 0, 1) || !numberInRange(p[@"chaos_active"], 0, 1))) continue;
         _sequence = sequence;
         _lastPacket = now;
         BOOL ready = _engine->is_loaded() && _ready();
@@ -125,6 +127,14 @@ static BOOL numberInRange(id value, double low, double high) {
         if (ready) {
             update[@"motionStyleStep"] = p[@"style_step"];
             if ([p[@"guidance_active"] boolValue]) update[@"motionGuidance"] = p[@"guidance"];
+            if ([p[@"chaos_active"] boolValue]) {
+                double c = [p[@"chaos"] doubleValue];
+                float temperature = c <= 0.5 ? 0.5 + c : 1.0 + (c - 0.5) * 2.0;
+                int topk = (int)std::round(c <= 0.5 ? 10 + c * 180 : 100 + (c - 0.5) * 800);
+                _engine->set_temperature(temperature);
+                _engine->set_top_k(topk);
+                update[@"motionChaos"] = @(c);
+            }
         }
         _update(update);
         auto metrics = _engine->get_metrics();

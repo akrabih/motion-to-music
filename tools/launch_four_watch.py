@@ -163,8 +163,11 @@ def build(cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true')
+    parser.add_argument('--step-threshold', type=float, help='Foot impact threshold in g, 1.3–3.0')
     parser.add_argument('--check', action='store_true', help='check local prerequisites without building or connecting')
     args = parser.parse_args()
+    if args.step_threshold is not None and not 1.3 <= args.step_threshold <= 3.0:
+        parser.error('--step-threshold must be between 1.3 and 3.0 g')
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SetupError('Run this command on the Apple Silicon Mac with MRT2 installed, using native ARM Python (not Rosetta).')
     if int(platform.mac_ver()[0].split('.')[0]) < 14:
@@ -192,6 +195,8 @@ def main():
            '--model', model, '--resources', resources]
     if args.demo:
         cmd.append('--demo')
+    if args.step_threshold is not None:
+        cmd.extend(['--step-threshold', str(args.step_threshold)])
     run(cmd, cwd=ROOT)
     return 0
 

@@ -50,7 +50,35 @@ def main():
         state.update(volume=-18, volume_active=True, guidance=3.25, guidance_active=True)
         until(lambda ack: abs(ack.get('volume', 99) + 18) < 0.01 and abs(ack.get('guidance', 99) - 3.25) < 0.01)
         print('PASS: Volume and Notes strength reached the native controls.', flush=True)
-        state.update(style_step=1)
+        state.update(guidance_active=False)
+        for chaos, temperature, topk in ((0.1, 0.6, 28), (0.9, 1.8, 420)):
+            state.update(chaos=chaos, chaos_active=True)
+            until(lambda ack: abs(ack.get('temperature', 99) - temperature) < 0.01
+                  and abs(ack.get('topk', 9999) - topk) < 1
+                  and abs(ack.get('guidance', 99) - 3.25) < 0.01)
+        print('PASS: Chaos controls temperature AND top-k without changing Notes strength.', flush=True)
+        # Exercise an independent left-foot landing, from
+        # sensor packets through the mapping and into the real style controls.
+        from helo import MotionPacket
+        from motion_music.four_watch.mapping import FourWatchMapping, WATCHES
+        mapping = FourWatchMapping()
+        for i in range(120):
+            t = i * 0.02
+            for role in WATCHES:
+                g = 1.0
+                if role == 'LF':
+                    if 1.82 <= t < 1.84:
+                        g = 1.9
+                    elif 1.84 <= t < 1.94:
+                        g = 0.6
+                    elif 1.94 <= t < 1.96:
+                        g = 1.4
+                mapping.feed(role, MotionPacket(0, 0, g, 0, 0, 0, int(t * 1000),
+                             2, 0 if WATCHES[role].endswith('-L') else 1, 0, 75), t)
+            mapping.tick(t)
+        if mapping.style_step != 1:
+            raise RuntimeError('Left-foot landing did not produce exactly one style change')
+        state.update(style_step=mapping.style_step, chaos_active=False)
         changed = until(lambda ack: ack.get('prompt') and ack['prompt'] != initial['prompt'])
         for _ in range(20):
             bridge.send(state)
@@ -73,6 +101,7 @@ def main():
         if initial and child.poll() is None:
             state.update(notes=[], playing=False, style_step=0, volume=initial['volume'],
                          guidance=initial['guidance'], volume_active=True, guidance_active=True)
+            state.update(chaos=initial.get('chaos', 0.5), chaos_active=True)
             for _ in range(5):
                 bridge.send(state)
                 time.sleep(0.03)
