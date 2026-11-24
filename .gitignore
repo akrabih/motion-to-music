@@ -7,3 +7,6 @@ recordings/
 .four-watch.json
 .four-watch.lock
 .four-watch-venv/
+
+.sticks.json
+.sticks.lock

@@ -1,159 +1,29 @@
 /*
-  SoniqFlow ropeflow IMU broadcaster — v0.2 firmware.
+  M5StickC Plus2 hand dance broadcaster.
+  Adapted from ~/Desktop/ropeflow_broadcaster-2.ino, preserving its M5 display,
+  role/pair naming, BLE packets, button events and connection sounds.
+  Original: SoniqFlow ropeflow v0.2, forked from
+  Music-Intelligence-Lab/M5StickCPlus2-Bluetooth-Data-Broadcaster (5d6c625).
 
-  Forked from Music-Intelligence-Lab/M5StickCPlus2-Bluetooth-Data-Broadcaster
-  (commit 5d6c625). v0.1 advertised ID 0..3 with body labels (forearm/leg, L/R)
-  for dance use. v0.2 collapses to two roles — L and R — for rope flow, frees
-  the front button for player-facing actions, and adds button events to the
-  BLE packet so the receiver can drive MIDI directly from the device.
-
-  Supported targets from one sketch:
-  - M5StickC Plus 1.1 / Plus2 (accelerometer + gyroscope via M5Unified)
-    [primary; M5Unified abstracts both Plus revisions transparently —
-     pick "M5Stick-C-Plus" for the original 1.1, "M5StickC-Plus2" for v2]
-  - LilyGo/TTGO T-WATCH-2020 (BMA423 accelerometer, gyro fields sent as 0)
-    [touchscreen A/B controls; side-button short press sends an A edge]
-
-  Build target auto-selection:
-  - Any M5Stick-C-Plus / Plus2 board -> M5 backend
-  - T-WATCH board (e.g. TWATCH_2020_V3) -> T-WATCH backend
-
-  Optional manual override:
-  - Add compiler define IMU_FORCE_M5=1
-  - Add compiler define IMU_FORCE_TWATCH=1
-
-  Role assignment (both paths):
-  - Default build: role is compile-time locked via the IMU_ROLE_LOCK macro
-    near the top of this file. Set to 'L' for one stick, 'R' for the other,
-    flash each device once. NVS and BtnA-at-boot cannot change the role at
-    runtime. This prevents the "both sticks named -R" failure mode.
-  - Legacy build (IMU_ROLE_LOCK undefined): role is loaded from NVS and
-    toggled by holding BtnA at boot.
-
-  Button events:
-  - BtnA and BtnB held/edge state is encoded in the BLE packet's
-    button_flags byte. The firmware does not consume button presses during
-    play — the receiver decides what each button does.
-  - T-WATCH: bottom touchscreen A/B controls send the same held/edge bits.
-    The PMU side button sends an A edge on a short press (no held state).
-    Hold the touchscreen OFF control for 1.2 s, or long-press the side
-    button, to shut down. Neither button changes the locked role.
-
-  BLE packet v2 (36 bytes):
-    float ax, ay, az;        // 12B
-    float gx, gy, gz;        // 12B
-    uint64_t t_ms;           //  8B  epoch ms
-    uint8_t  version;        //  1B  = 2
-    uint8_t  role;           //  1B  0 = L, 1 = R
-    uint8_t  button_flags;   //  1B  see below
-    uint8_t  battery_pct;    //  1B  0..100 = M5.Power.getBatteryLevel(),
-                             //         0xFF = unknown / no power IC.
-                             //       Pre-battery v2 firmware sent this byte
-                             //       as 0; the receiver treats 0 as "unknown"
-                             //       too, so an old stick stays compatible
-                             //       and just displays bat: — until reflashed.
-
-  button_flags layout:
-    bit 0 : BtnA held (current state, 1 = pressed)
-    bit 1 : BtnB held
-    bit 2 : reserved
-    bit 3 : BtnA pressed-edge since last packet (sticky, cleared on send)
-    bit 4 : BtnB pressed-edge
-    bit 5 : reserved
-    bits 6..7 : reserved
-
-  v0.1 receivers that read 32 bytes still parse the IMU + timestamp fields
-  unchanged; they ignore the extra 4 bytes. v0.2 receivers branch on
-  packet length to decode role and button_flags.
+  No T-Watch backend. Flash left/right with IMU_ROLE_LOCK_L / IMU_ROLE_LOCK_R;
+  default role is L, default pair is 00. Both flags together are rejected.
+  Packet: <6fQ4B>, 36 bytes: accel XYZ (g), gyro XYZ (deg/s), epoch ms,
+  version=2, role (0=L / 1=R), A/B held/edge flags, battery (255 unknown).
+  Button bits: A held=1, B held=2, A pressed=8, B pressed=16.
 */
-
 #include <Preferences.h>
-
 #include <BLEAdvertising.h>
 #include <BLE2902.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
-
+#include <M5Unified.h>
 #include <esp_timer.h>
-
 #include <cstring>
 #include <string>
 
-#if defined(IMU_FORCE_M5) && defined(IMU_FORCE_TWATCH)
-#error "Define only one override: IMU_FORCE_M5 or IMU_FORCE_TWATCH."
-#endif
-
-#if defined(ARDUINO_T_WATCH_S3) || defined(ARDUINO_T_WATCH_S3_ULTRA)
-#error "This sketch supports T-WATCH-2020 V1/V2/V3, not T-WATCH-S3."
-#endif
-
-#if defined(IMU_FORCE_TWATCH) || \
-    defined(LILYGO_WATCH_2020_V1) || \
-    defined(LILYGO_WATCH_2020_V2) || \
-    defined(LILYGO_WATCH_2020_V3) || \
-    defined(ARDUINO_TWATCH_BASE) || \
-    defined(ARDUINO_TWATCH_2020_V1) || \
-    defined(ARDUINO_TWATCH_2020_V2) || \
-    defined(ARDUINO_TWATCH_2020_V3) || \
-    defined(ARDUINO_TWATCH) || \
-    defined(ARDUINO_TWatch)
-#define IMU_BOARD_TWATCH 1
-#else
-#define IMU_BOARD_TWATCH 0
-#endif
-
-#if defined(IMU_FORCE_M5)
-#undef IMU_BOARD_TWATCH
-#define IMU_BOARD_TWATCH 0
-#endif
-
-#if IMU_BOARD_TWATCH
-#define IMU_BOARD_M5 0
-#else
-#define IMU_BOARD_M5 1
-#endif
-
-#if IMU_BOARD_M5
-// M5Unified.h transitively pulls in M5GFX (provides M5Canvas etc.), so a
-// separate M5GFX library install is not required. Older Arduino IDE setups
-// that pinned an early M5Unified version may need M5GFX installed too;
-// re-add `#include <M5GFX.h>` here in that case.
-#include <M5Unified.h>
-#else
-#include <esp_arduino_version.h>
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-#error "T-WATCH-2020 requires esp32 by Espressif Systems 2.0.17 in Boards Manager; TTGO_TWatch_Library uses removed ESP32 3.x LEDC APIs."
-#endif
-#include <Wire.h>
-#include <driver/i2s.h>
-#include <cmath>
-
-// TTGO_TWatch_Library requires a watch model define before LilyGoWatch.h.
-#if defined(ARDUINO_TWATCH_2020_V1) && !defined(LILYGO_WATCH_2020_V1)
-#define LILYGO_WATCH_2020_V1
-#endif
-#if defined(ARDUINO_TWATCH_2020_V2) && !defined(LILYGO_WATCH_2020_V2)
-#define LILYGO_WATCH_2020_V2
-#endif
-#if defined(ARDUINO_TWATCH_2020_V3) && !defined(LILYGO_WATCH_2020_V3)
-#define LILYGO_WATCH_2020_V3
-#endif
-// Some esp32 core/board package versions expose only generic T-WATCH macros.
-// If no explicit model was selected, default to 2020 V3 (the target used by this sketch).
-#if !defined(LILYGO_WATCH_2020_V1) && !defined(LILYGO_WATCH_2020_V2) && !defined(LILYGO_WATCH_2020_V3)
-#define LILYGO_WATCH_2020_V3
-#endif
-#if (defined(LILYGO_WATCH_2020_V1) + defined(LILYGO_WATCH_2020_V2) + defined(LILYGO_WATCH_2020_V3)) != 1
-#error "Select exactly one T-WATCH-2020 revision, matching the hardware."
-#endif
-
-// NOTE: keep this as a direct include so Arduino's library resolver picks it up.
-#if defined(IMU_TWATCH_USE_TTGO_H)
-#include <TTGO.h>
-#else
-#include <LilyGoWatch.h>
-#endif
+#if defined(IMU_ROLE_LOCK_L) && defined(IMU_ROLE_LOCK_R)
+#error "Select only one L/R role"
 #endif
 
 #ifndef TFT_BLACK
@@ -183,9 +53,8 @@ static constexpr uint32_t kUiPeriodMs = 250;    // UI refresh
 //   3. no build flag -> the default below (currently L)
 //   4. all three undefined -> fall back to legacy NVS + BtnA-at-boot toggle
 //
-// In practice the build flag is set by scripts/flash_m5.py, which looks up
-// each connected stick's MAC in firmware/role_map.json and passes the right
-// -D to arduino-cli. Editing this file by hand is no longer needed.
+// Pass the role flag through your Arduino build, or edit the default below.
+// See firmware/README.md. Each stick must have a different role.
 #if defined(IMU_ROLE_LOCK_R)
   #define IMU_ROLE_LOCK 'R'
 #elif defined(IMU_ROLE_LOCK_L)
@@ -203,10 +72,8 @@ static constexpr uint8_t kLockedRole = (IMU_ROLE_LOCK == 'L') ? kRoleL : kRoleR;
 // ======================= Pair ID (compile-time string) =======================
 // Two-digit zero-padded pair label baked into the BLE device name so the
 // receiver can distinguish pairs of sticks (Pair 01 vs Pair 02 etc.) when
-// more than one pair is powered on. Set via -DIMU_PAIR_ID=\"02\" by
-// scripts/flash_m5.py, sourced from firmware/role_map.json. When the macro
-// isn't supplied at all we fall through to "00", which the Python receiver
-// treats as the legacy / unspecified pair.
+// more than one pair is powered on. Override with IMU_PAIR_ID if needed.
+// This performance expects pair "00"; use the default for both hand sticks.
 #ifndef IMU_PAIR_ID
 #define IMU_PAIR_ID "00"
 #endif
@@ -217,12 +84,6 @@ static constexpr uint8_t kBtnB_Held = 0x02;
 static constexpr uint8_t kBtnA_Edge = 0x08;
 static constexpr uint8_t kBtnB_Edge = 0x10;
 
-#if IMU_BOARD_TWATCH
-// This is the PMU interrupt output, not a physical button held-state pin.
-static constexpr int kTwatchButtonPin = AXP202_INT;
-static constexpr float kTwatchAccelToG = 8.0f / 2048.0f;  // 12-bit, +/-8 g
-static constexpr int16_t kTwatchControlsY = 200;
-#endif
 
 // ======================= Persisted settings =======================
 Preferences prefs;
@@ -243,11 +104,12 @@ BLECharacteristic* gImuChar = nullptr;
 BLECharacteristic* gTimeChar = nullptr;
 BLEAdvertising* gAdvertising = nullptr;
 
-bool gConnected = false;
+volatile bool gConnected = false;
 bool gOldConnected = false;
 
 // ======================= Time sync (epoch_ms = uptime_ms + offset_ms) =======================
-volatile int64_t gEpochOffsetMs = 0;
+portMUX_TYPE gClockMux = portMUX_INITIALIZER_UNLOCKED;
+int64_t gEpochOffsetMs = 0;
 volatile bool gTimeSynced = false;
 
 // ======================= Packet (v2: 36 bytes) =======================
@@ -261,7 +123,7 @@ struct ImuPacketV2 {
   uint8_t button_flags;   // see kBtn* constants
   uint8_t battery_pct;    // 0..100 from M5.Power.getBatteryLevel();
                           // 0xFF when the board doesn't expose a battery
-                          // level (e.g. some T-WATCH PMU variants).
+                          // level.
 };
 #pragma pack(pop)
 static constexpr uint8_t kBatteryUnknown = 0xFF;
@@ -274,7 +136,10 @@ static uint64_t uptimeMs() {
 }
 
 static uint64_t deviceTimeMs() {
-  int64_t t = static_cast<int64_t>(uptimeMs()) + gEpochOffsetMs;
+  portENTER_CRITICAL(&gClockMux);
+  int64_t offset = gEpochOffsetMs;
+  portEXIT_CRITICAL(&gClockMux);
+  int64_t t = static_cast<int64_t>(uptimeMs()) + offset;
   if (t < 0) t = 0;
   return static_cast<uint64_t>(t);
 }
@@ -295,19 +160,11 @@ static const char* roleLabel(uint8_t role) {
 }
 
 static const char* boardName() {
-#if IMU_BOARD_M5
   return "M5StickC+2";
-#else
-  return "T-WATCH-2020";
-#endif
 }
 
 static bool boardHasGyro() {
-#if IMU_BOARD_M5
   return true;
-#else
-  return false;
-#endif
 }
 
 #define DRAW_UI_COMMON(DISP, BATTERY_PERCENT, BATTERY_KNOWN, CHARGING)            \
@@ -317,9 +174,9 @@ static bool boardHasGyro() {
                                                                                    \
     (DISP).setTextSize(2);                                                         \
     (DISP).setCursor(0, 0);                                                        \
-    (DISP).println(gDeviceName);                                                   \
-    (DISP).printf("BOARD: %s\n", boardName());                                     \
+    (DISP).println(boardName());                                                \
     (DISP).printf("ROLE: %s\n", roleLabel(gRole));                                 \
+    (DISP).printf("PAIR: %s\n", IMU_PAIR_ID);                    \
                                                                                    \
     if ((BATTERY_KNOWN)) {                                                         \
       (DISP).printf("BAT: %d%%", (BATTERY_PERCENT));                               \
@@ -354,11 +211,6 @@ static bool boardBegin();
 static void boardUpdate();
 static bool boardButtonAHeldAtBoot();   // for role toggle: read BtnA right after boardBegin()
 static void boardCaptureButtons();      // updates gButtonHeld + gButtonPressedEdge
-#if IMU_BOARD_TWATCH
-static bool boardShutdownRequested();
-static void boardPowerOff();
-static void playBlockingTone(float freq, uint32_t duration_ms);
-#endif
 static bool boardReadImu(float* ax, float* ay, float* az, float* gx, float* gy, float* gz);
 static void boardGetPower(int* batteryPercent, bool* batteryKnown, bool* charging);
 static void boardDrawUi(bool force = false);
@@ -367,21 +219,17 @@ static void boardPlayConnectTone();     // short C5 — "client connected"
 static void boardPlayDisconnectTone();  // G-E descending — "client gone"
 static void boardPlayShutdownTone();    // G-C descending — "device powering off"
 
-#if IMU_BOARD_M5
-// M5 path-only buzzer helpers; forward decls are scoped here so the TTGO
-// branch doesn't need stubs for them.
+// M5 buzzer helpers.
 static void buzzerInit();
 static void playBlockingTone(float freq, uint32_t duration_ms);
-#endif
 
-#if IMU_BOARD_M5
 M5Canvas gCanvas(&M5.Display);
 bool gCanvasReady = false;
 
 static bool boardBegin() {
   auto cfg = M5.config();
   cfg.clear_display = true;
-  cfg.internal_spk = true;   // enable buzzer/speaker (Plus 1.1 buzzer or Plus2 speaker)
+  cfg.internal_spk = true;   // enable the board's buzzer/speaker
   M5.begin(cfg);
 
   M5.Display.setRotation(0);
@@ -423,6 +271,7 @@ static void boardCaptureButtons() {
 }
 
 static bool boardReadImu(float* ax, float* ay, float* az, float* gx, float* gy, float* gz) {
+  M5.Imu.update();
   const bool okA = M5.Imu.getAccel(ax, ay, az);
   const bool okG = M5.Imu.getGyro(gx, gy, gz);
   return okA && okG;
@@ -437,17 +286,20 @@ static void boardGetPower(int* batteryPercent, bool* batteryKnown, bool* chargin
 // ===== Buzzer (M5 path) ======================================================
 // Two backends, switchable at compile time:
 //
-//   BUZZER_USE_LEDC = 0  (default)  — use M5.Speaker.tone() (M5Unified path)
+//   BUZZER_USE_LEDC = 0  — use M5.Speaker.tone() (StickS3 default)
 //   BUZZER_USE_LEDC = 1             — bypass M5.Speaker and drive the Plus 1.1
 //                                     piezo directly via the ESP32 LEDC PWM
-//                                     peripheral on GPIO 2.
+//                                     peripheral on GPIO 2 (legacy default).
 //
-// If the device is silent with the default M5.Speaker path, set
-// `#define BUZZER_USE_LEDC 1` (or pass `-DBUZZER_USE_LEDC=1` as a build flag)
-// and re-flash. The direct path doesn't require the speaker to be configured
-// in M5Unified at all.
+// Keep direct GPIO 2 output for existing Plus builds. StickS3 uses an ES8311
+// audio codec and an I2S speaker; GPIO 2 is an expansion pin, not its buzzer.
+// A compiler define can still override the default for a custom build.
 #ifndef BUZZER_USE_LEDC
+#if defined(ARDUINO_M5STACK_STICKS3)
+#define BUZZER_USE_LEDC 0
+#else
 #define BUZZER_USE_LEDC 1
+#endif
 #endif
 
 static constexpr float kFreqC4 = 261.63f;
@@ -488,13 +340,18 @@ static void playBlockingTone(float freq, uint32_t duration_ms) {
   delay(20);  // small inter-note gap
 }
 
-#else  // M5.Speaker backend (default)
+#else  // M5.Speaker backend
 
 static void buzzerInit() {
   // Explicit init in case M5.begin() didn't bring up the speaker on
   // some Plus 1.1 / M5Unified version combinations.
   M5.Speaker.begin();
+#if defined(ARDUINO_M5STACK_STICKS3)
+  // M5Stack recommends <75% volume on battery to avoid power-related resets.
+  M5.Speaker.setVolume(180);
+#else
   M5.Speaker.setVolume(220);
+#endif
 }
 
 static void playBlockingTone(float freq, uint32_t duration_ms) {
@@ -555,283 +412,6 @@ static void boardDrawUi(bool force) {
     d.endWrite();
   }
 }
-#else
-TTGOClass* gWatch = nullptr;
-static constexpr float kFreqC4 = 261.63f;
-static constexpr float kFreqE4 = 329.63f;
-static constexpr float kFreqG4 = 392.00f;
-static constexpr float kFreqC5 = 523.25f;
-
-
-bool gWatchShutdownRequested = false;
-bool gWatchAudioReady = false;
-
-static void watchInitAudio() {
-#if defined(TWATCH_DAC_IIS_BCK) && defined(TWATCH_DAC_IIS_WS) && defined(TWATCH_DAC_IIS_DOUT)
-  // V1/V3 have an I2S speaker. V2 uses these pins for GPS and has no speaker.
-  gWatch->enableAudio();
-#if defined(LILYGO_WATCH_2020_V1)
-  gWatch->enableLDO3();
-#endif
-  i2s_config_t config{};
-  config.mode = static_cast<i2s_mode_t>(I2S_MODE_MASTER | I2S_MODE_TX);
-  config.sample_rate = 16000;
-  config.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
-  config.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
-  config.communication_format = I2S_COMM_FORMAT_STAND_I2S;
-  config.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
-  config.dma_buf_count = 4;
-  config.dma_buf_len = 256;
-  config.tx_desc_auto_clear = true;
-  if (i2s_driver_install(I2S_NUM_0, &config, 0, nullptr) != ESP_OK) return;
-
-  i2s_pin_config_t pins{};
-  pins.mck_io_num = I2S_PIN_NO_CHANGE;
-  pins.bck_io_num = TWATCH_DAC_IIS_BCK;
-  pins.ws_io_num = TWATCH_DAC_IIS_WS;
-  pins.data_out_num = TWATCH_DAC_IIS_DOUT;
-  pins.data_in_num = I2S_PIN_NO_CHANGE;
-  if (i2s_set_pin(I2S_NUM_0, &pins) != ESP_OK) {
-    i2s_driver_uninstall(I2S_NUM_0);
-    return;
-  }
-  i2s_zero_dma_buffer(I2S_NUM_0);
-  gWatchAudioReady = true;
-#endif
-}
-
-static bool boardBegin() {
-  gWatch = TTGOClass::getWatch();
-  if (!gWatch) return false;
-
-  gWatch->begin();
-  gWatch->openBL();
-  gWatch->setBrightness(255);
-  if (!gWatch->tft || !gWatch->bma || !gWatch->power) return false;
-  gWatch->tft->setRotation(0);
-  gWatch->tft->setTextWrap(false);
-  gWatch->tft->fillScreen(TFT_BLACK);
-
-  // getAccel() returns signed 12-bit counts, not milli-g. Set +/-8 g to
-  // match M5Unified's MPU6886 range: 2048 / 8 = 256 counts per g.
-  if (!gWatch->bma->begin()) return false;
-  Acfg config{};
-  config.odr = BMA4_OUTPUT_DATA_RATE_200HZ;
-  config.range = BMA4_ACCEL_RANGE_8G;
-  config.bandwidth = BMA4_ACCEL_NORMAL_AVG4;
-  config.perf_mode = BMA4_CONTINUOUS_MODE;
-  if (!gWatch->bma->accelConfig(config) || !gWatch->bma->enableAccel()) return false;
-
-  // GPIO35 has no internal pull-up; the board pulls the PMU IRQ line up.
-  // Enable PEK events explicitly, then discard stale boot/charger IRQs.
-  pinMode(kTwatchButtonPin, INPUT);
-  if (gWatch->power->enableIRQ(AXP202_PEK_SHORTPRESS_IRQ | AXP202_PEK_LONGPRESS_IRQ,
-                              true) != AXP_PASS) return false;
-  gWatch->power->clearIRQ();
-  if (gWatch->power->adc1Enable(AXP202_BATT_VOL_ADC1 | AXP202_BATT_CUR_ADC1,
-                               true) != AXP_PASS) return false;
-  watchInitAudio();
-  return true;
-}
-
-static void boardUpdate() {
-  // PMU and touchscreen inputs are polled in boardCaptureButtons().
-}
-
-static uint8_t watchTouchButtons() {
-  if (!gWatch) return 0;
-  int16_t x = 0;
-  int16_t y = 0;
-  if (!gWatch->getTouch(x, y) || y < kTwatchControlsY ||
-      y >= gWatch->tft->height() || x < 0 || x >= gWatch->tft->width()) return 0;
-  if (x < 90) return kBtnA_Held;
-  if (x >= 150) return kBtnB_Held;
-  // The middle OFF control provides the A+B hold used by M5 shutdown.
-  return kBtnA_Held | kBtnB_Held;
-}
-
-static bool boardButtonAHeldAtBoot() {
-  // The PMU IRQ is not a held-state signal. Only touch A can be held at boot.
-  return watchTouchButtons() == kBtnA_Held;
-}
-
-// Library releases share version 1.4.2 but differ in this method's spelling.
-// Prefer the corrected name; older copies include an extra 't' in "Longt".
-template <typename Power>
-static auto watchPekLongPressIrq(Power* power, int)
-    -> decltype(power->isPEKLongPressIRQ()) {
-  return power->isPEKLongPressIRQ();
-}
-
-template <typename Power>
-static auto watchPekLongPressIrq(Power* power, long)
-    -> decltype(power->isPEKLongtPressIRQ()) {
-  return power->isPEKLongtPressIRQ();
-}
-
-static void boardCaptureButtons() {
-  const uint8_t held = watchTouchButtons();
-  const uint8_t pressed = held & ~gButtonHeld;
-  if (pressed & kBtnA_Held) gButtonPressedEdge |= kBtnA_Edge;
-  if (pressed & kBtnB_Held) gButtonPressedEdge |= kBtnB_Edge;
-  gButtonHeld = held;
-
-  // A PMU interrupt can also mean a charger/battery event. Classify the
-  // actual PEK flags; never treat the IRQ line as a button held state.
-  if (digitalRead(kTwatchButtonPin) != LOW) return;
-  if (gWatch->power->readIRQ() != AXP_PASS) return;
-  const bool longPress = watchPekLongPressIrq(gWatch->power, 0);
-  if (gWatch->power->isPEKShortPressIRQ() && !longPress) {
-    gButtonPressedEdge |= kBtnA_Edge;
-  }
-  gWatchShutdownRequested |= longPress;
-  gWatch->power->clearIRQ();
-}
-
-static bool boardShutdownRequested() {
-  return gWatchShutdownRequested;
-}
-
-static void boardPowerOff() {
-  gWatch->shutdown();
-}
-
-static void playBlockingTone(float freq, uint32_t duration_ms) {
-  if (!gWatchAudioReady) return;
-  // Stereo 16-bit PCM, generated in small buffers without an audio library.
-  static constexpr uint32_t kSampleRate = 16000;
-  int16_t samples[256 * 2];
-  uint32_t frame = 0;
-  const uint32_t totalFrames = kSampleRate * duration_ms / 1000;
-  while (frame < totalFrames) {
-    const uint32_t count = (totalFrames - frame < 256) ? totalFrames - frame : 256;
-    for (uint32_t i = 0; i < count; ++i) {
-      const float phase = 6.28318530718f * freq * (frame + i) / kSampleRate;
-      const int16_t sample = static_cast<int16_t>(std::sin(phase) * 6000.0f);
-      samples[i * 2] = samples[i * 2 + 1] = sample;
-    }
-    size_t written = 0;
-    if (i2s_write(I2S_NUM_0, samples, count * 2 * sizeof(int16_t), &written,
-                  pdMS_TO_TICKS(100)) != ESP_OK || written != count * 2 * sizeof(int16_t)) break;
-    frame += count;
-  }
-  // Drain the queued samples before clearing DMA (four 256-frame buffers).
-  delay(64);
-  i2s_zero_dma_buffer(I2S_NUM_0);
-  delay(20);
-}
-
-static bool boardReadImu(float* ax, float* ay, float* az, float* gx, float* gy, float* gz) {
-  if (!gWatch || !gWatch->bma) return false;
-  Accel acc{};
-  if (!gWatch->bma->getAccel(acc)) return false;
-
-  *ax = static_cast<float>(acc.x) * kTwatchAccelToG;
-  *ay = static_cast<float>(acc.y) * kTwatchAccelToG;
-  *az = static_cast<float>(acc.z) * kTwatchAccelToG;
-  *gx = 0.0f;
-  *gy = 0.0f;
-  *gz = 0.0f;
-  return true;
-}
-
-static void boardGetPower(int* batteryPercent, bool* batteryKnown, bool* charging) {
-  *batteryPercent = -1;
-  *batteryKnown = false;
-  *charging = false;
-  if (!gWatch || !gWatch->power || !gWatch->power->isBatteryConnect()) return;
-
-  const int pct = gWatch->power->getBattPercentage();
-  if (pct >= 0 && pct <= 100) {
-    *batteryPercent = pct;
-    *batteryKnown = true;
-  }
-  *charging = gWatch->power->isChargeing();
-}
-
-static void boardDrawUi(bool force) {
-  static uint32_t lastCheckMs = 0;
-  static bool hasPrev = false;
-  static uint8_t prevId = 0xFF;
-  static int prevBattery = -999;
-  static bool prevBatteryKnown = false;
-  static bool prevCharging = false;
-  static bool prevConnected = false;
-  static bool prevTimeSynced = false;
-  static uint8_t prevHeld = 0;
-
-  const uint32_t now = millis();
-  if (!force && (now - lastCheckMs) < kUiPeriodMs) return;
-  lastCheckMs = now;
-
-  if (!gWatch || !gWatch->tft) return;
-
-  int battery = -1;
-  bool batteryKnown = false;
-  bool charging = false;
-  boardGetPower(&battery, &batteryKnown, &charging);
-
-  const bool changed =
-      !hasPrev ||
-      (prevId != gRole) ||
-      (prevBattery != battery) ||
-      (prevBatteryKnown != batteryKnown) ||
-      (prevCharging != charging) ||
-      (prevConnected != gConnected) ||
-      (prevTimeSynced != gTimeSynced) ||
-      (prevHeld != gButtonHeld);
-  if (!force && !changed) return;
-
-  DRAW_UI_COMMON(*gWatch->tft, battery, batteryKnown, charging);
-  // A/B touch controls and an OFF control (hold for 1.2 s).
-  auto& d = *gWatch->tft;
-  d.fillRect(0, kTwatchControlsY, d.width(), d.height() - kTwatchControlsY, TFT_BLACK);
-  d.drawRect(0, kTwatchControlsY, 90, 40, TFT_WHITE);
-  d.drawRect(90, kTwatchControlsY, 60, 40, TFT_WHITE);
-  d.drawRect(150, kTwatchControlsY, 90, 40, TFT_WHITE);
-  d.setTextSize(2);
-  d.setCursor(24, 212);
-  d.print((gButtonHeld & kBtnA_Held) ? "A*" : "A");
-  d.setCursor(102, 212);
-  d.print("OFF");
-  d.setCursor(174, 212);
-  d.print((gButtonHeld & kBtnB_Held) ? "B*" : "B");
-
-  hasPrev = true;
-  prevId = gRole;
-  prevBattery = battery;
-  prevBatteryKnown = batteryKnown;
-  prevCharging = charging;
-  prevConnected = gConnected;
-  prevTimeSynced = gTimeSynced;
-  prevHeld = gButtonHeld;
-}
-
-static void boardPlayBootTone() {
-  // C-E-G ascending: device just powered on.
-  playBlockingTone(kFreqC4, 150);
-  playBlockingTone(kFreqE4, 150);
-  playBlockingTone(kFreqG4, 280);
-}
-
-static void boardPlayConnectTone() {
-  // Brief high C5: a client just connected.
-  playBlockingTone(kFreqC5, 100);
-}
-
-static void boardPlayDisconnectTone() {
-  // G-E descending: BLE client disconnected. Shorter / less final than the
-  // shutdown tone (G-C reserved for power-off).
-  playBlockingTone(kFreqG4, 130);
-  playBlockingTone(kFreqE4, 220);
-}
-
-static void boardPlayShutdownTone() {
-  // G-C descending: device is powering off (BtnA+BtnB combo).
-  playBlockingTone(kFreqG4, 150);
-  playBlockingTone(kFreqC4, 280);
-}
-#endif
 
 #undef DRAW_UI_COMMON
 
@@ -863,6 +443,7 @@ class ServerCallbacks : public BLEServerCallbacks {
 
   void onDisconnect(BLEServer* /*server*/) override {
     gConnected = false;
+    gTimeSynced = false;
   }
 };
 
@@ -882,7 +463,10 @@ class TimeSyncCallbacks : public BLECharacteristicCallbacks {
 
     uint64_t epoch_ms = 0;
     std::memcpy(&epoch_ms, v.data(), sizeof(epoch_ms));  // little-endian
-    gEpochOffsetMs = static_cast<int64_t>(epoch_ms) - static_cast<int64_t>(uptimeMs());
+    const int64_t offset = static_cast<int64_t>(epoch_ms) - static_cast<int64_t>(uptimeMs());
+    portENTER_CRITICAL(&gClockMux);
+    gEpochOffsetMs = offset;
+    portEXIT_CRITICAL(&gClockMux);
     gTimeSynced = true;
   }
 };
@@ -926,15 +510,7 @@ static void setupBle() {
 
 // ======================= Arduino =======================
 void setup() {
-#if IMU_BOARD_M5
   boardBegin();
-#else
-  Serial.begin(115200);
-  if (!boardBegin()) {
-    Serial.println("Board initialization failed; IMU broadcaster stopped.");
-    while (true) delay(1000);
-  }
-#endif
 
   prefs.begin("imu_ble", false);
 #ifdef IMU_ROLE_LOCK
@@ -996,9 +572,8 @@ void loop() {
     boardPlayConnectTone();
   }
 
-#if IMU_BOARD_M5
   // Explicit "power off" gesture: hold BtnA + BtnB together for ~1.2 s.
-  // Plays the G-C disconnect tone, then soft-poweroff via the AXP192.
+  // Plays the G-C disconnect tone, then powers off through M5Unified.
   //
   // Why a button combo instead of M5.BtnPWR? On Plus 1.1 in this M5Unified
   // version, AXP192 PEK detection via BtnPWR didn't surface as a usable
@@ -1025,32 +600,12 @@ void loop() {
       boardPlayShutdownTone();
       delay(80);
       M5.Power.powerOff();
+      while (true) delay(1000);
     }
   } else {
     gComboHeldSinceMs = 0;
     gPowerOffToneFired = false;
   }
-#else
-  // T-WATCH maps its touchscreen OFF control to A+B and also accepts
-  // a PMU long press for graceful shutdown.
-  static uint32_t comboHeldSinceMs = 0;
-  static bool comboWasHeld = false;
-  static bool powerOffToneFired = false;
-  const bool comboHeld = (gButtonHeld & (kBtnA_Held | kBtnB_Held)) ==
-                         (kBtnA_Held | kBtnB_Held);
-  const uint32_t now = millis();
-  if (comboHeld && !comboWasHeld) comboHeldSinceMs = now;
-  comboWasHeld = comboHeld;
-  const bool comboShutdown = comboHeld && (now - comboHeldSinceMs) > 1200;
-  if (!powerOffToneFired && (comboShutdown || boardShutdownRequested())) {
-    powerOffToneFired = true;
-    boardPlayShutdownTone();
-    delay(80);
-    boardPowerOff();
-    // Do not resume advertising/streaming if USB keeps the MCU powered.
-    while (true) delay(1000);
-  }
-#endif
 
   // UI refresh.
   boardDrawUi(false);

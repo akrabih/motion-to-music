@@ -16,6 +16,7 @@
     void (^_update)(NSDictionary*);
     uint64_t _sequence;
     uint64_t _transportSequence;
+    uint64_t _controllerRequestSequence;
     BOOL _transportEnabled;
     NSTimeInterval _lastPacket;
     BOOL _notes[128];
@@ -109,8 +110,17 @@ static BOOL numberInRange(id value, double low, double high) {
         if (!valid) continue;
         if ((p[@"chaos"] || p[@"chaos_active"]) &&
             (!numberInRange(p[@"chaos"], 0, 1) || !numberInRange(p[@"chaos_active"], 0, 1))) continue;
+        if ((p[@"transport_request_seq"] || p[@"transport_request_playing"]) &&
+            (!numberInRange(p[@"transport_request_seq"], 0, 9007199254740991.0) ||
+             [p[@"transport_request_seq"] doubleValue] != [p[@"transport_request_seq"] unsignedLongLongValue] ||
+             !numberInRange(p[@"transport_request_playing"], 0, 1))) continue;
         _sequence = sequence;
         _lastPacket = now;
+        uint64_t requestSequence = [p[@"transport_request_seq"] unsignedLongLongValue];
+        if (requestSequence > _controllerRequestSequence) {
+            _controllerRequestSequence = requestSequence;
+            [self requestPlaying:[p[@"transport_request_playing"] boolValue]];
+        }
         BOOL ready = _engine->is_loaded() && _ready();
         BOOL playing = ready && _transportEnabled && [p[@"playing"] boolValue];
         NSMutableArray* activeNotes = [NSMutableArray array];
@@ -141,6 +151,7 @@ static BOOL numberInRange(id value, double low, double high) {
         NSMutableDictionary* response = [@{@"v": @2, @"token": _token, @"seq": @(_sequence),
             @"ready": @(ready), @"playing": @(playing), @"frame_ms": @(metrics.transformer_ms),
             @"active_notes": activeNotes,
+            @"controller_request_seq": @(_controllerRequestSequence),
             @"transport_seq": @(_transportSequence), @"transport_playing": @(_transportEnabled)} mutableCopy];
         [response addEntriesFromDictionary:_controls()];
         NSData* reply = [NSJSONSerialization dataWithJSONObject:response options:0 error:nil];

@@ -1,4 +1,4 @@
-"""Mac preflight, reproducible native build, and four-watch launch."""
+"""Mac preflight, reproducible native build, and two-stick launch."""
 import argparse
 import hashlib
 import os
@@ -163,11 +163,8 @@ def build(cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true')
-    parser.add_argument('--step-threshold', type=float, help='Foot impact threshold in g, 1.3–3.0')
-    parser.add_argument('--check', action='store_true', help='check local prerequisites without building or connecting')
+    parser.add_argument('--check', action='store_true', help='check prerequisites without building or connecting')
     args = parser.parse_args()
-    if args.step_threshold is not None and not 1.3 <= args.step_threshold <= 3.0:
-        parser.error('--step-threshold must be between 1.3 and 3.0 g')
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SetupError('Run this command on the Apple Silicon Mac with MRT2 installed, using native ARM Python (not Rosetta).')
     if int(platform.mac_ver()[0].split('.')[0]) < 14:
@@ -191,12 +188,10 @@ def main():
     cache.mkdir(parents=True, exist_ok=True)
     print('First launch builds an isolated MRT2 app and may take a long time. Later launches reuse it.', flush=True)
     app = build(cache)
-    cmd = [sys.executable, '-m', 'motion_music.four_watch', '--app', app,
+    cmd = [sys.executable, '-m', 'motion_music.sticks.jam', '--app', app,
            '--model', model, '--resources', resources]
     if args.demo:
         cmd.append('--demo')
-    if args.step_threshold is not None:
-        cmd.extend(['--step-threshold', str(args.step_threshold)])
     run(cmd, cwd=ROOT)
     return 0
 
@@ -205,4 +200,4 @@ if __name__ == '__main__':
     try:
         raise SystemExit(main())
     except (SetupError, subprocess.CalledProcessError, OSError, RuntimeError) as error:
-        raise SystemExit('Four-watch setup stopped: {}'.format(error))
+        raise SystemExit('Two-stick setup stopped: {}'.format(error))

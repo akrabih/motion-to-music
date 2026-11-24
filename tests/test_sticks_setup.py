@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
-import launch_four_watch as setup
+import launch_sticks as setup
 
 
 class SetupTests(unittest.TestCase):

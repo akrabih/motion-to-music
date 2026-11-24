@@ -1,4 +1,4 @@
-"""Receive the existing T-Watch firmware's BLE motion packets."""
+"""Receive M5StickC Plus2 six-axis BLE motion packets."""
 
 import argparse
 import asyncio
@@ -71,11 +71,11 @@ async def receive(name: str, scan_timeout: float, duration: Optional[float],
     if not matches:
         nearby = sorted({adv.local_name or device.name for device, adv in found.values()
                          if (adv.local_name or device.name or "").startswith("M5StickC-IMU")})
-        detail = " Nearby watches: {}.".format(", ".join(nearby)) if nearby else ""
-        raise RuntimeError("Watch not found. Keep it nearby, powered on, and showing "
+        detail = " Nearby devices: {}.".format(", ".join(nearby)) if nearby else ""
+        raise RuntimeError("Stick not found. Keep it nearby, powered on, and showing "
                            "BLE: ADVERTISING." + detail)
     if len(matches) != 1:
-        raise RuntimeError("Multiple watches share this name. Turn off the others and retry.")
+        raise RuntimeError("Multiple devices share this name. Turn off the others and retry.")
 
     disconnected = asyncio.Event()
     latest = None
@@ -113,8 +113,8 @@ async def receive(name: str, scan_timeout: float, duration: Optional[float],
         await client.start_notify(imu, on_packet)
         await client.write_gatt_char(clock, struct.pack("<Q", time.time_ns() // 1_000_000),
                                      response=True)
-        status("Connected; clock sync sent. Check watch for CONNECTED / SYNCED.\n"
-               "Move or tilt the watch; tap A or B. Ctrl+C stops. Gyro is expected to be zero.")
+        status("Connected; clock sync sent. Check device for CONNECTED / SYNCED.\n"
+               "Move or tilt the device; tap A or B. Ctrl+C stops. Gyro is in degrees/second.")
         started = previous_time = last_packet_time = time.monotonic()
         previous_count = 0
         while True:
@@ -130,7 +130,7 @@ async def receive(name: str, scan_timeout: float, duration: Optional[float],
                 last_packet_time = now
             previous_count, previous_time = count, now
             if now - last_packet_time >= 5:
-                raise RuntimeError("No valid motion packets for 5 seconds. Check watch firmware "
+                raise RuntimeError("No valid motion packets for 5 seconds. Check device firmware "
                                    "and any unexpected-packet messages above.")
             if latest is not None and display:
                 battery = "unknown" if latest.battery in (0, 255) else "{}%".format(latest.battery)
@@ -147,7 +147,7 @@ async def receive(name: str, scan_timeout: float, duration: Optional[float],
             if duration is not None and now - started >= duration:
                 break
         await client.stop_notify(imu)
-    status("Disconnected cleanly. The watch should return to ADVERTISING.")
+    status("Disconnected cleanly. The device should return to ADVERTISING.")
 
 
 def positive_seconds(value: str) -> float:
@@ -159,7 +159,7 @@ def positive_seconds(value: str) -> float:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--name", default="M5StickC-IMU-01-L", help="exact advertised watch name")
+    parser.add_argument("--name", default="M5StickC-IMU-00-L", help="exact advertised device name")
     parser.add_argument("--scan-timeout", type=positive_seconds, default=10.0)
     parser.add_argument("--duration", type=positive_seconds,
                         help="stop after this many streaming seconds (default: until Ctrl+C)")
@@ -167,7 +167,7 @@ def main() -> int:
     try:
         asyncio.run(receive(args.name, args.scan_timeout, args.duration))
     except KeyboardInterrupt:
-        print("\nStopped. The watch should return to ADVERTISING.")
+        print("\nStopped. The device should return to ADVERTISING.")
         return 0
     except (BleakError, RuntimeError, OSError, asyncio.TimeoutError) as error:
         print("Connection failed: {}".format(str(error) or type(error).__name__), file=sys.stderr)

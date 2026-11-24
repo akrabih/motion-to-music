@@ -1,271 +1,180 @@
-# motion-to-music
-
-**Four watches → MRT2 Jam.** From this folder on your Apple Silicon Mac,
-run `bash run-four-watch.command`.
-
-00-L changes style on each left-foot landing. 00-R advances chords through
-C → Am → F → G on right-foot landings. 01-R waves play a melody matched to the
-current chord; 01-L waves conduct note adherence with smooth, bounded expression.
-Chaos and Volume stay manual. Briefly settle each watch, then dance.
-See [the four-watch guide](FOUR_WATCH.md) for setup, controls and verification.
-The launcher builds a separate Jam app and uses your saved Jam model selection.
-
-The previous all-tilt version is saved at GitHub tag
-[`checkpoint-2026-11-17`](https://github.com/akrabih/motion-to-music/tree/checkpoint-2026-11-17).
-
-The original two-watch setup is preserved at commit
-[`94beb2e`](https://github.com/akrabih/motion-to-music/commit/94beb2e1f4f9d19b6575772d8e42ac5d99362a28)
-and branch `backup/two-watch-before-four-watch-2026-11-10`.
-The instructions below continue to describe that original mode.
-
-
-A directly played instrument for **two LilyGo T-Watch 2020 watches**:
-**left hand plays melody; right hand plays chords**. Tilt sideways to select,
-tilt forward to sound the selection, and return toward neutral to release it.
-Each hand controls its own sound independently.
-
-There is no automatic chord progression, arpeggiator, bass, drum pattern, or
-random note generation. The built-in synth sustains the notes you choose.
-Demo mode explicitly simulates both hands; it is never substituted for missing
-watch data.
-
-## Start and play
-
-Sound is produced by the **Mac's selected audio output**, not the watch speakers.
-Click **TEST SOUND** (T) to hear a short tone without needing watch input. The
-footer shows the output device and audio level. If the output is External
-Headphones, listen there or change the Mac's audio output before restarting
-the app. You can also select an output explicitly with `--audio-device` below.
-The banner explains when local sound is muted, paused, or at zero volume.
-The local `.motion-music.json` file can save an `audio_output` device name.
-Its current value is `null`, so the app follows the Mac's default output.
-A command-line audio-device selection overrides that preference.
-TEST SOUND bypasses watch calibration and musical
-pause, while respecting local mute and volume; Esc stops it immediately.
-
-If you control the Mac through Apple Screen Sharing, audio must also reach
-your viewing device. On the viewing Mac, open Screen Sharing > Window >
-Connections > All Connections, click the connection's Info button, and select
-High Performance if supported. Reconnect, then restart this instrument so it
-opens the session's current default audio output. High Performance supports
-stereo audio and requires compatible Apple silicon Macs with macOS 14 or newer.
-Standard VNC screen viewing alone is not a verification of audio forwarding.
-See [Apple's screen-sharing audio options](https://support.apple.com/guide/mac-help/mchl1883115d/mac)
-and [connection settings](https://support.apple.com/guide/mac-help/mchl67d5398b/mac).
-
-Double-click **Start Motion Music.command**, or run from the project folder:
+# Motion to Music — hands and legs, sticks only
 
 ```sh
-.venv/bin/python -m motion_music
+bash run-sticks.command
 ```
 
-For a new installation on a Mac with Python 3.9–3.13:
+This version connects four IMUs to Magenta MRT2 Jam:
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-```
+| Device | Placement | Input |
+| --- | --- | --- |
+| 00-L, 00-R | Wrists | Melody phrases and a chord gesture on either wrist |
+| 01-L | Left lower leg | Root bass accents and left-leg twist |
+| 01-R | Right lower leg | Fifth bass accents and right-leg twist |
 
-1. Wear the watch named **M5StickC-IMU-01-L** on your **left** wrist and
-   **M5StickC-IMU-01-R** on your **right** wrist. Their screens show L and R.
-2. Power on both watches and click **CONNECT BOTH** (or press W). Stop any
-   other receiver, including `helo.py`, that might hold a watch connection.
-3. Hold both wrists comfortably still for 1.5 seconds after readings begin.
-   Each panel calibrates independently and then shows **READY / SILENT**.
-4. Tilt your left wrist sideways to select a melody note. The highlighted tile
-   shows the exact note. Tilt it forward about **18°** to sound that note.
-5. Return that wrist toward its calibrated neutral position, below about
-   **9°**, to release the note. You set the note's duration yourself.
-6. Use the right wrist the same way to select, sound, and release a chord.
-   You can hold a chord with the right hand while playing melody with the left.
-7. While a hand stays forward, tilting sideways changes its held note or chord.
-   A deeper forward tilt increases that hand's expression.
+## Physical setup
 
-After a disconnect, pause, or emergency silence, return the wrist to neutral
-before tilting forward again. This prevents an old forward pose from sounding
-unexpectedly when a connection returns.
+1. Strap 00-L/R to your wrists and 01-L/R to your lower legs. Keep the sensors
+   snug so they follow your limbs.
+2. Wait for Magenta to load and stand comfortably still for about a second.
+   Each sensor calibrates and enables automatically. Press **C** after moving
+   any of the straps to recalibrate in your new resting pose.
+3. Take a few alternating steps. **STEP ACCENT** lights up as each leg adds
+   its bass note to the harmony. Stronger footwork raises the level.
+4. Pivot or twist both legs in one short movement. The dashboard shows how
+   far each leg has twisted and displays the new Magenta preset.
 
-If the direction feels reversed for the way a watch is worn, use its panel's
-**FLIP LEFT/RIGHT** or **FLIP FORWARD** button. These settings affect only that
-hand. Use **CALIBRATE** after changing wrist position or strap orientation.
-Calibration that detects movement leaves the hand silent and asks you to retry.
+The style changes once when the gyros measure about **30° of rotation around
+vertical on each leg within about ¾ of a second**. Twist in the same direction
+or mirror the legs inward/outward. You can lead with either leg. Let both legs
+settle briefly before twisting again. The 1.2-second cooldown prevents one
+twist and its rebound from cycling through presets.
 
-## Understand the window
+Either leg can add bass accents independently. The step detector uses leg swing
+and linear motion, with thresholds based on noise measured during calibration.
+The rhythm follows the timing of your steps. Coordinated turning while stepping
+also advances the harmony every **90°** through C → Am → F → G. A wrist tilt
+and hold can advance that same progression.
 
-The **left panel** is the melody instrument and the **right panel** is the chord
-instrument. Each shows:
+## Wrist phrases
 
-- Its watch name, packet rate, battery, connection/calibration status.
-- The **selected note or chord**, the individual notes it contains, and a strip
-  of available selections. Selecting a tile by tilt does not itself start sound.
-- **SOUNDING** when that hand is holding notes; **READY / SILENT** when calibrated
-  and waiting for a forward gesture.
-- A **FORWARD GATE** meter with release/start threshold marks. Forward movement
-  beyond the start mark opens the gate; returning below the release mark closes it.
-- Per-hand calibration and direction controls.
+Tilt either hand about **55°** from its starting pose and hold for about
+**0.3 seconds** to play the next chord. Return the hand to its starting pose
+to use the gesture again. Both hands use the same C → Am → F → G progression
+as turning steps. The melody follows the selected chord.
 
-The note strips are ordered from low tilt to high tilt. In the default **C MAJOR**:
+Both hands use the same movement-quality detector, with separate phrase
+voices so different simultaneous movements can both contribute:
 
-| Hand | Sideways tilt selects |
+| Detected movement | Musical response |
 | --- | --- |
-| Left / melody | C4, D4, E4, F4, G4, A4, B4, C5 |
-| Right / chords | C, Dm, Em, F, G, Am, Bdim |
+| Flowing sweep | Connected, longer chord-tone phrases |
+| Sharp accent | Short note in a higher register |
+| Repeated pulses | Rhythmic motif advancing on detected movement peaks |
+| Circular movement | A different contour advancing with the observed arc |
+| Rest | Release the melody |
 
-A chord is a set of notes played together: selecting C plays C–E–G when you
-open the right-hand gate. The app shows the exact voiced notes alongside the
-chord name. Tilt to another chord while holding forward to change that chord.
+These are untrained heuristics, not a dance-genre classifier. Pulses need at
+least three regular peaks; circular movement needs sustained planar direction
+changes. The dashboard shows each hand's classification. Physical placement
+and overlapping gestures affect the result; a live dance test is necessary.
+Magenta receives step accents, melody and chord notes as guidance and may
+embellish their sound or timing. Use the dashboard to compare gesture detection
+with what you hear when trying the mapping on your body.
 
-**KEY** cycles through all twelve keys. **MAJOR / MINOR** changes the scale and
-its matching chords. **OCT − / OCT +** shift the melody register. **TRIAD / 7TH
-CHORDS** changes the chord size; **INVERSION** changes which chord note is lowest.
-**RANGE** chooses how far sideways you tilt to traverse the strip: ±30°, ±45°,
-or ±60°. The default is ±45°.
+## Controls and checks
 
-**HELP** (H) opens playing instructions inside the window. **DEMO** lets you
-see independent simulated selection and gate gestures without connecting hardware.
+C calibrates all four worn sensors; R resets the selected device. Keys 1–4
+select a device. Space pauses or resumes and Esc silences. W reconnects
+all devices. Disconnected subscriptions retry automatically. Comma/period
+still navigate styles manually. Click **Test Magenta sound** or press **T**
+to check audio while the controller is enabled. The dashboard shows when
+Magenta produces a signal. Check the selected output in macOS Sound settings
+if the dashboard shows a signal and you hear nothing.
 
-## Buttons and keyboard
+```sh
+bash run-sticks.command --demo       # Explicit simulation
+.venv/bin/python -m unittest discover -s tests -q
+# Close the performance before checking the native app separately:
+.four-watch-venv/bin/python tools/check_jam.py
+```
 
-| Control | Action |
+The native smoke test verifies actual preset navigation, melody/harmony MIDI
+input, generated audio signal and pause, using simulated sensor streams.
+Floor-centre tracking is not tested or claimed because it is not implemented.
+Logs: `~/Library/Logs/motion-to-music/sticks-launch.log`.
+
+## Optional direct sound experiment
+
+The direct synthesis experiment below is available explicitly with
+`bash run-sticks.command --direct`. It does not connect to Magenta.
+
+
+Two M5StickC Plus2 sensors directly drive a local electronic instrument.
+There is **no generated backing track, automatic melody, or timed sequencer**
+in this optional instrument. Both sensors have the same role. Neither wrist angle nor
+left/right direction selects a note.
+
+```sh
+bash run-sticks.command --direct
+```
+
+The direct experiment opens a separate instrument. Hold both sensors still for
+about half a second so each measures its gyro bias, then move naturally.
+Names: `M5StickC-IMU-00-L` and `M5StickC-IMU-00-R`.
+
+## What your movement creates
+
+- Motion energy excites a bank of consonant electronic tones. Your movement
+  timing creates the swells and accents; there is no background beat.
+- Faster linear/rotational movement moves the blend through a higher register.
+- More abrupt movement broadens the blend and adds harmonic brightness.
+- Stillness releases the sound. A held pose does not keep music playing.
+
+These controls change the waveform and spectral content, not only volume.
+Sensor contributions are combined symmetrically; swapping the devices does
+not change their musical functions. One sensor works independently with a
+smaller contribution. The instrument is an evolving tonal texture, not a
+complete song generator or an interpretation of choreography.
+
+The system uses acceleration plus gyro for gravity compensation and motion
+energy. It does not estimate absolute hand position or recognize dance steps.
+Its movement-abruptness estimate is a heuristic, not a score of dance quality.
+Research on [fluid movement sonification](https://link.springer.com/article/10.1007/s12193-018-0278-y)
+informed the continuous interaction; the particular synthesis and thresholds
+here are a prototype requiring listening and dance testing.
+
+## Sound and controls
+
+The dashboard names the actual audio output and shows the signal peak.
+On this Mac the last checked default output was **External Headphones**.
+Listen there, or select the desired Mac output before launching. T plays a
+short diagnostic tone independent of sensor input. Esc cancels it.
+
+| Key | Action |
 | --- | --- |
-| Left watch A / short side-button press | Melody octave up |
-| Left watch B | Melody octave down |
-| Right watch A / short side-button press | Cycle chord inversion |
-| Right watch B | Switch triads / seventh chords |
-| W / D | Connect or retry both watches / start labeled demo |
-| C | Calibrate both hands; each panel also has its own calibration button |
-| K / S | Cycle key / switch major and minor |
-| Up / Down | Melody octave up / down |
-| I / 7 | Chord inversion / triads and sevenths |
-| Space | Pause or enable both parts; neutral is needed before the next sound |
-| Esc / SILENCE | Silence both parts and pause |
-| M | Mute the local synth; MIDI continues |
-| T | Test local audio without Bluetooth or MIDI |
-| [ / ] | Lower / raise local synth volume |
-| R | Start recording / stop and save |
-| H / F1 | Show or close in-app help |
+| Space | Pause / enable movement response |
+| Esc | Silence and pause |
+| C | Reset both sensors; settle briefly afterward |
+| W | Reconnect sensors |
+| T | Short test sound |
 
-The watch's central **OFF** control retains its firmware shutdown function.
-It is not a musical trigger. The controls no longer switch scenes or launch
-automatic patterns.
-
-If a watch stops sending valid data for 0.8 seconds, only its own notes are
-silenced. The other hand continues. Connection failures remain visible; press
-W after correcting the problem to retry both watches.
-
-## Record and export
-
-Press R to record and press R again to save a timestamped folder in `recordings/`:
-
-- `performance.mid`: both independently played MIDI parts and expression events.
-- `motion.csv`: samples with watch timestamps, acceleration, role, buttons,
-  battery, **hand**, and **device** labels, so the streams remain distinguishable.
-- `session.json`: musical events, duration, and whether the source was real or demo.
-
-Currently held notes are captured when recording starts. Switching sources or
-closing the app saves an active recording. This records the instrument's MIDI
-and sensor inputs, not another application's audio.
-
-Render a saved performance through the built-in synth:
+The audio callback runs at 48 kHz in 256-sample blocks. Per-sample smoothing
+avoids abrupt control changes. This is buffer configuration, not a measured
+end-to-end latency claim: BLE, filtering, the OS and audio hardware add delay.
+Controls older than 200 ms fade out even if the UI stops updating. Sensor
+sample gaps over 120 ms remove their direct sound contribution and require
+fresh calibration. Pause/disconnect never starts simulated movement.
 
 ```sh
-.venv/bin/python -m motion_music --render recordings/YOUR_SESSION/session.json
+bash run-sticks.command --direct --demo                 # Explicit simulation
+bash run-sticks.command --direct --list-audio
+bash run-sticks.command --direct --audio-device 'External Headphones'
+.venv/bin/python -m unittest discover -s tests -q
 ```
 
-Export a reproducible **simulated two-hand** performance without audio hardware
-or Bluetooth; this also creates `preview.wav`:
+The launcher uses `.venv` and installs `requirements-sticks.txt` if necessary.
+No MRT2 model, Metal build or generative app is needed for direct mode.
+Logs: `~/Library/Logs/motion-to-music/sticks-launch.log`.
+
+Tests inspect actual rendered PCM: silence without movement, response within
+50 ms to a supplied sound-control change, spectrum changes, bounded output,
+repeatability, sensor-swap symmetry, dropout and the rendered demo dashboard.
+The 50 ms test covers synthesis response only, not physical sensor latency.
+
+## Optional earlier modes
+
+The previous Jam experiment remains available explicitly:
 
 ```sh
-.venv/bin/python -m motion_music --render-demo 24
+.four-watch-venv/bin/python tools/launch_sticks.py
 ```
 
-MIDI uses fixed 120-BPM metadata solely as a timebase for the exact performed
-seconds. There is no musical tempo clock driving notes in this instrument.
+That mode uses an AI-generated backing texture controlled by movement; it is
+the default performance engine. The original watch utilities remain in
+`motion_music.legacy` and Git history. The old launcher shortcuts now open
+Direct Movement.
 
-## Use Ableton Live or Magenta
-
-The app exposes a virtual CoreMIDI port named **Motion to Music**:
-
-| MIDI channel (1-based) | Directly played output |
-| --- | --- |
-| 1 | Left-hand melody |
-| 2 | Right-hand chords |
-
-Both channels send note on/off, CC11 expression, CC74 brightness, and CC10 pan.
-There are no bass or drum channels in the direct-control instrument. Program
-changes initialize the local lead/pad voices; external instruments may respond
-to them by changing patches.
-
-For **Ableton Live**, enable Track for the Motion to Music input in
-**Settings > Link, Tempo & MIDI**. Create two MIDI tracks, load your desired
-instruments, select Motion to Music as each input, and choose channel 1 for
-melody and channel 2 for chords. Set Monitor to In. Press M here to hear only
-Ableton's instruments. Enable Remote only if you want to map CC controls;
-MIDI clock/Sync is unnecessary.
-
-For **MRT2 - Jam**, load your model and select Motion to Music under MIDI INPUT.
-Start generation there and press M here to mute the local synth. Magenta chooses
-its generated audio and adds its own latency; its auto-strum/gate settings can
-change how faithfully it follows your attacks. Use the local synth or a DAW
-instrument when you want the direct note timings demonstrated by this app.
-The project does not download model weights or itself run an AI model.
-
-Both Ableton Live 12 Suite and MRT2 - Jam were found installed on this Mac.
-Setup references: [Ableton MIDI setup](https://help.ableton.com/hc/en-us/articles/360011853159-MIDI-controllers-FAQ),
-[Magenta RealTime 2](https://magenta.tensorflow.org/magenta-realtime-2).
-
-## Connection and diagnostics
-
-Both real watches were verified connected and clock-synced concurrently, with
-successful independent calibration and roughly 44–48 readings per second each
-during a sustained test. For your current session, verify **each panel's own
-packet rate and READY state**; a working left watch or demo is not proof that
-the right watch is connected.
-
-Allow Bluetooth access for the application running Python. If Bluetooth reports
-it is off while macOS shows it on, check **System Settings > Privacy & Security >
-Bluetooth**, stop another receiver, and retry from Terminal. The watch screen
-changes from `ADVERTISING` to `CONNECTED` and `SYNCED` on a successful connection.
-
-To use other advertised names:
-
-```sh
-.venv/bin/python -m motion_music --watch --left-name M5StickC-IMU-02-L --right-name M5StickC-IMU-02-R
-```
-
-`--name` remains an alias for `--left-name`. Names must identify different watches;
-duplicate names are rejected rather than assigning the same device to both hands.
-A missing watch leaves its own part unavailable while the other can connect.
-
-Other options:
-
-```sh
-.venv/bin/python -m motion_music --demo --headless --no-audio --no-midi --duration 10
-.venv/bin/python -m motion_music --no-audio
-.venv/bin/python -m motion_music --list-audio
-.venv/bin/python -m motion_music --audio-device 3
-```
-
-`--no-audio` retains MIDI and the display; `--no-midi` disables the virtual port.
-Use the current output-device index from `--list-audio`. Headless mode prints
-separate readiness, packet rate, selection, and gate state for each hand.
-
-The existing firmware sends XYZ acceleration in g (gravity included), zeroed
-gyro values, timestamps, role, A/B flags, and battery in 36-byte v2 packets.
-No firmware changes are needed for the two named watches. Tilt is estimated
-from filtered gravity, so fast acceleration can distort it; comfortable,
-deliberate tilts work better than shaking. The stream does not provide reliable
-absolute position or yaw.
-
-For raw readings, stop the instrument first and run one receiver:
-
-```sh
-.venv/bin/python helo.py --name M5StickC-IMU-01-L --duration 10
-```
-
-Run the tests:
-
-```sh
-.venv/bin/python -m unittest discover -s tests -v
-```
-
+Existing stick firmware already sends the required six-axis readings; no
+reflashing is needed. See [firmware setup](firmware/README.md). The Desktop
+`ropeflow_broadcaster-2.ino` remains unchanged.

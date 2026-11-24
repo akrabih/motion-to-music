@@ -4,7 +4,7 @@ import select
 import socket
 import unittest
 
-from motion_music.four_watch.bridge import Bridge, PROTOCOL
+from motion_music.sticks.bridge import Bridge, PROTOCOL
 
 
 class BridgeTests(unittest.TestCase):

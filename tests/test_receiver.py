@@ -89,7 +89,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         with patch("helo.BleakScanner.discover", new_callable=AsyncMock, return_value=found), \
                 patch("helo.BleakClient") as connect, \
                 contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaisesRegex(RuntimeError, "Multiple watches"):
+            with self.assertRaisesRegex(RuntimeError, "Multiple devices"):
                 await receive("M5StickC-IMU-01-L", 1, 1)
             connect.assert_not_called()
 

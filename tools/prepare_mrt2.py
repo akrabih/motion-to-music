@@ -76,6 +76,14 @@ def prepare_jam(source):
     cmake.write_text(cmake.read_text().replace('$ENV{HOME}/Applications/Motion Jam.app',
                                              '${CMAKE_BINARY_DIR}/Motion Jam.app'))
     app = jam / 'JamApp.mm'
+    # Continuous motion has no held MIDI notes. Solo's note gate would mute it.
+    patch(app, '    _soloMode.store(savedSoloMode);',
+          '    _soloMode.store(NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"] ? NO : savedSoloMode);')
+    patch(app, '        shared->pushAudioSamples(outL, outR, frameCount);', '''        float peak = 0.0f;
+        for (AVAudioFrameCount i = 0; i < frameCount; ++i)
+            peak = std::max(peak, std::max(std::abs(outL[i]), std::abs(outR[i])));
+        shared->motionAudioPeak.store(peak, std::memory_order_relaxed);
+        shared->pushAudioSamples(outL, outR, frameCount);''')
     patch(app, '    NSString *customResources = [[NSUserDefaults standardUserDefaults] stringForKey:@"MagentaRT_CustomResourcesPath"];',
           '''    // Start with the user's installed Jam settings, then save changes
     // under this app's own bundle ID.
@@ -90,6 +98,8 @@ def prepare_jam(source):
     patch(app, '- (void)applicationWillTerminate:(NSNotification*)notification {',
           '- (void)applicationWillTerminate:(NSNotification*)notification {\n    [_controller stopMotionBridge];')
     controller = jam / 'JamAppController.mm'
+    patch(controller, '            BOOL solo = valueVal.boolValue;',
+          '            BOOL solo = NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"] ? NO : valueVal.boolValue;')
     patch(controller, '#import "JamAppController.h"', '#import "JamAppController.h"\n#import "MotionWatchBridge.h"')
     patch(controller, '    BOOL _isPlaying;\n', '    BOOL _isPlaying;\n    MotionWatchBridge* _motionBridge;\n    BOOL _motionUIReady;\n    BOOL _motionPromptsReady;\n')
     patch(controller, '        if (isDevServerRunning()) {', '        if (!NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"] && isDevServerRunning()) {')
@@ -103,6 +113,8 @@ def prepare_jam(source):
             if (!owner) return @{};
             return @{@"volume": @(owner.engine->get_volume_db()),
                      @"guidance": @([owner readParamFromEngine:4]),
+                     @"solo_mode": @(owner.soloMode && owner.soloMode->load(std::memory_order_relaxed)),
+                     @"audio_peak": @(owner.sharedState ? owner.sharedState->motionAudioPeak.load(std::memory_order_relaxed) : 0.0f),
                      @"temperature": @([owner readParamFromEngine:0]),
                      @"topk": @([owner readParamFromEngine:1]),
                      @"chaos": @(MIN(1.0f, MAX(0.0f, ([owner readParamFromEngine:0] <= 1.0f
@@ -140,6 +152,8 @@ def prepare_jam(source):
         return;
     }''')
     header = jam / 'JamAppController.h'
+    patch(header, 'struct JamSharedState {',
+          'struct JamSharedState {\n    std::atomic<float> motionAudioPeak{0.0f};')
     patch(header, '- (void)restoreSavedParams;', '- (void)restoreSavedParams;\n- (void)stopMotionBridge;\n- (void)toggleMotionPlaying;')
     ui = jam / 'ui/src/App.tsx'
     patch(ui, 'direction: 1 | -1', 'direction: number')
@@ -163,9 +177,9 @@ def prepare_jam(source):
             onSelectSource={(endpoint) => post({ type: 'selectMidiSource', endpoint })}
             midiActive={activeNotes.length > 0}
           />''', '''          <span style={{ fontSize: 12, letterSpacing: 1, color: '#8ef0e8' }}>
-            WATCH INPUT · FOUR WATCHES
+            MOTION INPUT · FOUR DEVICES
           </span>''')
-    # The dedicated watch UI has no MIDI selector; remove its unused bindings.
+    # The dedicated hand-controller UI has no MIDI selector; remove its unused bindings.
     patch(ui, 'MagentaDropdown, MidiSelector,', 'MagentaDropdown,')
     patch(ui, '  const selectedMidiValue = keyboardMidiEnabled ? 0 : (midiSources.find(s => s.connected)?.endpoint ?? 0xFFFFFFFF);', '')
 

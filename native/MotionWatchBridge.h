@@ -1,4 +1,4 @@
-// Local four-watch adapter for Magenta RealTime 2 Jam. See THIRD_PARTY.md.
+// Local two-stick adapter for Magenta RealTime 2 Jam. See THIRD_PARTY.md.
 #pragma once
 #import <Foundation/Foundation.h>
 #include <magentart/realtime_runner.h>
