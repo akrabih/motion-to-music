@@ -33,7 +33,9 @@ class LegControlTests(unittest.TestCase):
                     value=packet(role,rate,foot,mount)
                 else:
                     angle = math.radians((hand_tilt or {}).get(role, 0))
-                    value=packet(role,150 if role==hand else 0, mount=(math.sin(angle), 0., math.cos(angle)))
+                    value=replace(packet(role, mount=(math.sin(angle), 0., math.cos(angle))), gy=150 if role==hand else 0)
+                    if hand==role:
+                        value=replace(packet(role),az=1+.35*math.cos((self.now-.8)*2*math.pi/.8))
                 self.mapping.feed(role,value,self.now)
             state=self.mapping.tick(self.now)
             self.history.append(state)
@@ -144,10 +146,11 @@ class LegControlTests(unittest.TestCase):
         self.mapping.unavailable('SR')
         for _ in range(200):
             self.now+=.02
-            self.mapping.feed('LH',packet('LH',150),self.now)
-            self.mapping.feed('RH',packet('RH'),self.now)
+            self.mapping.feed('LH',packet('LH'),self.now)
+            strength=.35*math.cos((self.now-.8)*2*math.pi/.8)
+            self.mapping.feed('RH',replace(packet('RH'),az=1+strength),self.now)
             self.history.append(self.mapping.tick(self.now))
-        self.assertGreater(self.mapping.melody.attacks,3)
+        self.assertGreater(self.mapping.melody.attacks,0)
         self.assertTrue(any(any(n>=60 for n in s['notes']) for s in self.history))
         self.assertEqual(self.mapping.style_step,0)
 
@@ -181,40 +184,39 @@ class LegControlTests(unittest.TestCase):
         for a,b in zip(actual,expected):
             self.assertAlmostEqual(a,b,places=4)
 
-    def test_leg_turn_harmony_is_used_by_both_hand_phrase_voices(self):
-        self.advance(1,hand='LH')
-        self.advance(4,yaw=120,hand='LH')
-        state=self.advance(1,hand='LH')
+    def test_leg_turn_harmony_is_used_by_right_hand_melody(self):
+        self.advance(1,hand='RH')
+        self.advance(4,yaw=120,hand='RH')
+        state=self.advance(1,hand='RH')
         self.assertEqual(self.mapping.chord_index,1)
-        allowed={n%12 for n in CHORDS[1][1]+CHORDS[1][2]}
+        allowed={0,2,4,5,7,9,11}  # Fixed C-major melody, independent of chord.
         self.assertTrue(all(n%12 in allowed for n in state['notes']))
         self.assertTrue(set(CHORDS[1][1])<=set(state['notes']))
 
-    def test_either_hand_can_play_a_chord_after_a_deliberate_hold(self):
-        for role in ('LH', 'RH'):
-            with self.subTest(role=role):
-                self.setUp()
-                state = self.advance(.42, walking=False, hand_tilt={role: 65})
-                self.assertEqual(self.mapping.chord_index, 1)
-                self.assertEqual(self.mapping.chord_source, role)
-                self.assertEqual(self.mapping.style_step, 0)
-                self.assertTrue(state['playing'])
-                self.assertTrue(set(CHORDS[1][1]) <= set(state['notes']))
-                self.advance(2, walking=False, hand_tilt={role: 65})
-                self.assertEqual(self.mapping.chord_index, 1)
-                self.advance(.1, walking=False)
-                self.advance(.42, walking=False, hand_tilt={role: 65})
-                self.assertEqual(self.mapping.chord_index, 2)
-
-    def test_short_hand_tilt_and_fast_motion_do_not_change_chord(self):
-        self.advance(.18, walking=False, hand_tilt={'LH': 65})
-        self.advance(.1, walking=False)
-        self.advance(.8, walking=False, hand='RH', hand_tilt={'RH': 65})
+    def test_right_wrist_does_not_change_leg_harmony_or_style(self):
+        self.advance(.6, walking=False, hand='RH')
+        state=next(s for s in reversed(self.history) if s['playing'])
+        self.assertTrue(state['playing'])
+        self.assertIn(len(state['notes']), (1,2,3))
         self.assertEqual(self.mapping.chord_index, 0)
+        self.assertEqual(self.mapping.style_step, 0)
 
-    def test_simultaneous_hand_holds_give_one_chord_change(self):
-        self.advance(1, walking=False, hand_tilt={'LH': 65, 'RH': -65})
-        self.assertEqual(self.mapping.chord_index, 1)
+    def test_still_hand_pose_does_not_repeat_chords(self):
+        self.advance(.6, walking=False, hand_tilt={'LH':65})
+        chord = self.mapping.chord_index
+        state = self.advance(3, walking=False, hand_tilt={'LH':65})
+        self.assertEqual(self.mapping.chord_index, chord)
+        self.assertFalse(state['playing'])
+
+    def test_left_blue_button_has_no_musical_effect(self):
+        self.advance(.4,walking=False)
+        self.now+=.02
+        self.mapping.feed('LH',replace(packet('LH'),buttons=9),self.now)
+        state=self.mapping.tick(self.now)
+        self.assertEqual(self.mapping.chord_index,0)
+        self.assertIsNone(self.mapping.manual_chord)
+        self.assertEqual(self.mapping.style_step,0)
+        self.assertEqual(state['notes'],[])
 
 
 if __name__=='__main__':

@@ -66,8 +66,10 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                     if gesture_started is None:
                         gesture_started = time.monotonic()
                     elapsed = time.monotonic() - gesture_started
-                    if role in ('LH', 'RH'):
-                        return original_demo(role, 2 + elapsed if elapsed > 0.2 else 0)
+                    if role == 'LH':
+                        return replace(original_demo(role,0),az=1.3 if .2<elapsed<.65 else 1.)
+                    if role == 'RH':
+                        return original_demo(role,2+elapsed if elapsed>.2 else 0)
                     foot=.3*math.sin(elapsed*9+(math.pi if role=='SR' else 0))
                     return replace(original_demo(role,0), az=1+foot, gz=120 if elapsed>.7 else 0)
                 def finish():
@@ -86,7 +88,7 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
                     # Still samples calibrate automatically before gesture notes reach the transport.
                     while time.monotonic() < deadline:
                         try:
-                            if any({45,48,52}.issubset(json.loads(line).get('notes',[])) for line in capture.read_text().splitlines()) and any(json.loads(line).get('style_step') == 1 for line in capture.read_text().splitlines()):
+                            if any({50,53,57}.issubset(json.loads(line).get('notes',[])) for line in capture.read_text().splitlines()) and any(json.loads(line).get('style_step') == 1 for line in capture.read_text().splitlines()):
                                 break
                         except (OSError, ValueError):
                             pass
@@ -107,7 +109,7 @@ with Path(os.environ['MOTION_TEST_CAPTURE']).open('w', buffering=1) as log:
             self.assertTrue(any(p['notes'] == [48, 52, 55] and p['volume'] == -18. for p in snapshots))
             self.assertTrue(any(p['playing'] for p in snapshots))
             self.assertTrue(any(any(n>=60 for n in p['notes']) for p in snapshots))
-            self.assertTrue(any({45,48,52}.issubset(p['notes']) for p in snapshots))
+            self.assertTrue(any({50,53,57}.issubset(p['notes']) for p in snapshots))
             self.assertTrue(any(p['volume'] > -35 for p in snapshots))
             self.assertTrue(any(p['volume_active'] for p in snapshots))
             self.assertTrue(all(p['volume_active'] for p in snapshots if p['playing']))

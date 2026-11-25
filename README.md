@@ -8,7 +8,8 @@ This version connects four IMUs to Magenta MRT2 Jam:
 
 | Device | Placement | Input |
 | --- | --- | --- |
-| 00-L, 00-R | Wrists | Melody phrases and a chord gesture on either wrist |
+| 00-R | Right wrist | Kalman-filtered movement selects melody notes |
+| 00-L | Left wrist | Kalman-filtered sweep selects the next chord |
 | 01-L | Left lower leg | Root bass accents and left-leg twist |
 | 01-R | Right lower leg | Fifth bass accents and right-leg twist |
 
@@ -33,34 +34,66 @@ twist and its rebound from cycling through presets.
 Either leg can add bass accents independently. The step detector uses leg swing
 and linear motion, with thresholds based on noise measured during calibration.
 The rhythm follows the timing of your steps. Coordinated turning while stepping
-also advances the harmony every **90°** through C → Am → F → G. A wrist tilt
-and hold can advance that same progression.
+also advances the harmony every **90°** through C → Am → F → G. Right-wrist motion selects melody independently of this leg progression.
+After selecting a chord with left-wrist motion, that manual chord takes precedence
+over the four-chord leg progression.
 
-## Wrist phrases
+## Kalman-filtered wrist instruments — no buttons
 
-Tilt either hand about **55°** from its starting pose and hold for about
-**0.3 seconds** to play the next chord. Return the hand to its starting pose
-to use the gesture again. Both hands use the same C → Am → F → G progression
-as turning steps. The melody follows the selected chord.
+**00-L selects chords; 00-R plays melody notes.** The physical wrist buttons
+have no musical effect. Firmware power controls remain available.
 
-Both hands use the same movement-quality detector, with separate phrase
-voices so different simultaneous movements can both contribute:
+1. Hold both sticks still in a comfortable pose for about **one second**.
+   The app measures gyro bias and sensor noise, initializes the Kalman filters,
+   and shows **KALMAN READY / SILENT**. Press **C** to recalibrate both wrists
+   and legs, or select **1 / 2** and press **R** to recalibrate one wrist.
+2. **Right / 00-R:** move gently for lower melody notes; use stronger sweeps
+   or accents for higher notes. Filtered linear acceleration and angular speed
+   select stable motion bands. The available notes are **C4 D4 E4 F4 G4 A4 B4
+   C5 D5 E5**, including the native piano's **L / ;** notes. A short band dwell
+   and hysteresis reduce chatter. Stillness releases the note.
+3. **Left / 00-L:** make a deliberate sweep, turn or acceleration burst to
+   choose and hear the next chord. Settle until **Kalman READY** appears before
+   another gesture. Keep moving to sustain the selected chord; settling
+   releases it. A continuous gesture/rebound advances only once. A
+   0.8-second cooldown prevents accidental rapid cycling.
+4. Use both hands together: the right melody plays over the selected left chord.
+   When both wrists settle, their sound releases. Static poses and table noise
+   do not maintain notes. No height, distance or absolute position is estimated.
 
-| Detected movement | Musical response |
-| --- | --- |
-| Flowing sweep | Connected, longer chord-tone phrases |
-| Sharp accent | Short note in a higher register |
-| Repeated pulses | Rhythmic motif advancing on detected movement peaks |
-| Circular movement | A different contour advancing with the observed arc |
-| Rest | Release the melody |
+The fourteen chord choices are:
 
-These are untrained heuristics, not a dance-genre classifier. Pulses need at
-least three regular peaks; circular movement needs sustained planar direction
-changes. The dashboard shows each hand's classification. Physical placement
-and overlapping gestures affect the result; a live dance test is necessary.
-Magenta receives step accents, melody and chord notes as guidance and may
-embellish their sound or timing. Use the dashboard to compare gesture detection
-with what you hear when trying the mapping on your body.
+**C → Dm → Em → F → G → Am → Bdim → Cmaj7 → Dm7 → Em7 → Fmaj7 → G7 → Am7 → Bm7b5 → repeat.**
+
+The chord is retained between gestures. A selection previews briefly, and
+00-L continues sounding that chord for as long as filtered left-hand motion
+continues. Its sound is not limited to the preview timer. Settling releases
+the left chord; it also accompanies right-hand notes and footwork. Manual wrist selection takes precedence over the original four-chord
+leg progression. Before the first manual selection, that progression is still
+available. The original leg rotation/step detection, preset changes and bass
+timing are unchanged; bass uses the selected chord's root and fifth.
+
+### Filtering and stability
+
+Only the two wrist streams use the new filter pipeline. Each of their six axes
+has a two-state **value/rate Kalman filter** with an elapsed-time prediction,
+process covariance, measurement variance and Kalman-gain update. Measurement
+variance and motion thresholds are estimated during stationary calibration.
+Filtered gyro rotates the gravity reference; filtered acceleration supplies
+motion with gravity removed. A separate raw-data rest check releases sound
+and resets residual filter motion after settling. Filters do not infer position.
+
+Activation needs about 60 ms of filtered movement supported by fresh raw data;
+stationary readings hard-release the gate after roughly 250–400 ms. The melody
+has an 80 ms band dwell. These are controller timings, not measured physical
+sensor-to-audio latency. Kalman filtering reduces noise; it cannot guarantee
+accurate absolute position or remove Magenta's generation latency.
+
+Gaps over 120 ms, invalid input and reconnection require a fresh stationary
+calibration. Pause silences immediately and requires settling before motion can
+sound again. The dashboard shows the filtered wrist acceleration/gyro readings,
+the selected note/chord, and READY / SETTLE states. Magenta receives the notes
+as guidance and may embellish their sound or timing.
 
 ## Controls and checks
 

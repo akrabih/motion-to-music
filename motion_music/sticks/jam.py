@@ -1,6 +1,7 @@
-"""Four-device Magenta control from wrist gestures, steps and paired leg twists."""
+"""Kalman-filtered wrist instruments with the existing leg controls."""
 import argparse
 import fcntl
+import json
 import math
 import os
 import plistlib
@@ -13,7 +14,6 @@ from motion_music.bluetooth import BluetoothPair
 from motion_music.sticks.bridge import Bridge
 from motion_music.sticks.legs import STYLE_TWIST_DEGREES
 from motion_music.sticks.styles import FourDeviceMapping, DEVICES, STYLE_WATCHES
-from motion_music.sticks.melody import CHORDS
 from helo import MotionPacket
 
 SETTINGS = Path(__file__).resolve().parents[2] / '.sticks.json'
@@ -28,12 +28,16 @@ def demo_packet(role, t):
         yaw = (125. if role=='SL' else -125.) if t>2 and (t-2)%5 < .4 else 0.
         return MotionPacket(0,0,1+step,0,0,yaw,int(t*1000),2,0 if role=='SL' else 1,0,75)
     phase = max(0., t-1.)
-    frequency = 3.2 if role == 'RH' else 1.8
-    roll = .65 * (1-math.cos(phase*frequency)) if t > 1 else 0.
-    gyro_y = -math.degrees(.65*frequency*math.sin(phase*frequency)) if t > 1 else 0.
-    swing = .12*math.sin(phase*frequency*2) if t > 1 else 0.
-    return MotionPacket(math.sin(roll)+swing, 0, math.cos(roll), 0, gyro_y, 0,
-                        int(t*1000), 2, 0 if role == 'LH' else 1, 0, 75)
+    # Explicit motion demo. Buttons have no musical role.
+    frequency = 1.8
+    roll = .65*(1-math.cos(phase*frequency)) if t>1 and role=='LH' else 0.
+    gyro_y = -math.degrees(.65*frequency*math.sin(phase*frequency)) if t>1 and role=='LH' else 0.
+    swing = .12*math.sin(phase*frequency*2) if t>1 and role=='LH' else 0.
+    if role=='RH':
+        vertical=.45*math.sin(phase*5.) if t>1 else 0.
+        return MotionPacket(0,0,1+vertical,0,0,0,int(t*1000),2,1,0,75)
+    return MotionPacket(math.sin(roll)+swing,0,math.cos(roll),0,gyro_y,0,
+                        int(t*1000),2,0,0,75)
 
 
 def main():
@@ -86,8 +90,15 @@ def main():
     last_audio_signal = -math.inf
     reported_style = 0
     reported_prompt = None
-    reported_chord = 0
+    reported_chord = None
     reported_gestures = {}
+    diagnostics = None
+    diagnostics_at = 0.
+    right_sample = None
+    left_gyro = None
+    left_accel = None
+    if os.environ.get('MOTION_RIGHT_DIAGNOSTICS'):
+        diagnostics = Path(os.environ['MOTION_RIGHT_DIAGNOSTICS']).open('w', buffering=1)
     demo_started = None
     model_deadline = started + 180
     try:
@@ -162,6 +173,11 @@ def main():
                 kind, role = event[:2]
                 if kind == 'packet':
                     mapping.feed(role, event[2], event[3])
+                    if role == 'LH':
+                        left_gyro = [event[2].gx,event[2].gy,event[2].gz]
+                        left_accel = [event[2].ax,event[2].ay,event[2].az]
+                    if role == 'RH':
+                        right_sample = event[2]
                 elif kind == 'lost':
                     mapping.unavailable(role)
                     mapping.devices[role].status = 'Disconnected — W retries all four devices'
@@ -203,6 +219,21 @@ def main():
                 running = False
             mapping.sync_controls(ack)
             state = mapping.tick(now)
+            if diagnostics and right_sample is not None and now-diagnostics_at >= .05:
+                diagnostics_at = now
+                hand = mapping.limbs['RH']
+                voice = mapping.melody.voices.get('RH')
+                diagnostics.write(json.dumps(dict(t=now, ready=healthy,
+                    enabled=mapping.enabled, status=hand.status, calibrated=mapping.wrist_motion['RH'].ready,
+                    armed=mapping.wrist_motion['RH'].armed, count=hand.count,
+                    a=[right_sample.ax,right_sample.ay,right_sample.az],
+                    gyro=[right_sample.gx,right_sample.gy,right_sample.gz],
+                    index=mapping.melody.index,
+                    active=getattr(voice,'active',False), left_active=mapping.left_active,
+                    attacks=mapping.melody.attacks, chord=mapping.chord_name, accel_ready=mapping.left_chord_motion.armed, left_accel_strength=mapping.wrist_motion['LH'].linear,
+                    filtered_a=mapping.wrist_motion['RH'].acceleration, filtered_gyro=mapping.wrist_motion['RH'].gyro,
+                    left_ready=mapping.wrist_motion['LH'].ready, left_activity=mapping.wrist_motion['LH'].activity, right_activity=mapping.wrist_motion['RH'].activity, left_gyro=left_gyro, left_accel=left_accel, notes=state['notes'],
+                    native_notes=ack.get('active_notes'), peak=ack.get('audio_peak'))) + '\n')
             if mapping.style_step != reported_style:
                 print('STYLE CHANGE: {:+d} requested'.format(mapping.style_step-reported_style), flush=True)
                 reported_style = mapping.style_step
@@ -210,18 +241,21 @@ def main():
             if healthy and prompt and prompt != reported_prompt:
                 print('MAGENTA STYLE: {}'.format(prompt), flush=True)
                 reported_prompt = prompt
-            if mapping.chord_index != reported_chord:
-                source = DEVICES.get(mapping.chord_source, 'turning steps')
-                print('CHORD: {} ({})'.format(CHORDS[mapping.chord_index][0], source), flush=True)
-                reported_chord = mapping.chord_index
+            if mapping.chord_name != reported_chord:
+                source = DEVICES.get('LH' if mapping.manual_chord is not None else mapping.chord_source, 'turning steps')
+                print('CHORD: {} ({})'.format(mapping.chord_name, source), flush=True)
+                reported_chord = mapping.chord_name
             for role, limb in mapping.devices.items():
                 if reported_status.get(role) != limb.status:
                     print('{}: {}'.format(DEVICES[role], limb.status), flush=True)
                     reported_status[role] = limb.status
             for role, hand in mapping.limbs.items():
-                if reported_gestures.get(role) != hand.gesture.kind:
-                    print('{} PHRASE: {}'.format(DEVICES[role],hand.gesture.kind.upper()),flush=True)
-                    reported_gestures[role] = hand.gesture.kind
+                label = mapping.selection_label(role)
+                voice = mapping.melody.voices.get(role)
+                report = (voice.active, getattr(voice, 'index', None), mapping.chord_name) if voice else None
+                if reported_gestures.get(role) != report:
+                    print('{}: {}'.format(DEVICES[role],label),flush=True)
+                    reported_gestures[role] = report
             streams = {
                 role for role, limb in mapping.devices.items()
                 if limb.last_sample is not None and now - limb.last_sample <= .8
@@ -241,7 +275,7 @@ def main():
             # The sound check goes through the same Magenta engine and output.
             checking_sound = healthy and mapping.enabled and now < sound_check_until
             if checking_sound:
-                state = dict(state, notes=list(CHORDS[mapping.chord_index][1]), playing=True,
+                state = dict(state, notes=list(mapping.harmony), playing=True,
                              volume=-18., guidance=2.5)
             bridge.send(dict(state, notes=state['notes'] if healthy else [],
                              playing=state['playing'] and healthy, transport_request_seq=transport_request_seq,
@@ -269,7 +303,7 @@ def main():
                 status = 'MAGENTA READY — {} of 4 sticks sending data'.format(len(streams))
             text(status, (28, 65), (109, 224, 189))
             text('Style: {} | Chord: {} | Phrase: {}'.format(
-                prompt or 'Loading…', CHORDS[mapping.chord_index][0], mapping.melody.mode.upper()), (28, 98), width=1040)
+                prompt or 'Loading…', mapping.chord_name, mapping.melody.mode.upper()), (28, 98), width=1040)
             for i, (role, name) in enumerate(DEVICES.items()):
                 limb = mapping.devices[role]
                 x, y = 28 + (i % 2) * 540, 143 + (i // 2) * 240
@@ -277,7 +311,7 @@ def main():
                 pygame.draw.rect(screen, (32, 44, 61), rect, border_radius=12)
                 if role == selected:
                     pygame.draw.rect(screen, (109, 224, 189), rect, 2, border_radius=12)
-                names = {'LH': '00-L — MELODY + CHORDS', 'RH': '00-R — MELODY + CHORDS',
+                names = {'LH': '00-L — KALMAN CHORDS', 'RH': '00-R — KALMAN MELODY',
                          'SL': '01-L — LEFT LEG', 'SR': '01-R — RIGHT LEG'}
                 text('{}  {}'.format(i + 1, names[role]), (x + 16, y + 13))
                 text(name, (x + 16, y + 43), face=small)
@@ -285,7 +319,11 @@ def main():
                 label = mapping.selection_label(role)
                 text(label, (x + 16, y + 102), face=small, width=480)
                 battery = '?' if limb.battery == 255 else '{}%'.format(limb.battery)
-                detail = 'Motion {:.0%} | Gyro {:.0f} deg/s | Battery {}'.format(limb.energy, limb.rotation, battery)
+                if role in mapping.wrist_motion:
+                    motion=mapping.wrist_motion[role]
+                    detail='Kalman {:.2f} g | {:.0f} deg/s | Battery {}'.format(motion.linear,motion.rotation,battery)
+                else:
+                    detail = 'Motion {:.0%} | Gyro {:.0f} deg/s | Battery {}'.format(limb.energy, limb.rotation, battery)
                 text(detail, (x + 16, y + 132), face=small)
                 rate = limb.count / max(0.1, now - limb.started) if limb.started is not None else 0
                 if limb.last_sample is None or now - limb.last_sample > 0.8:
@@ -299,14 +337,15 @@ def main():
                     instruction = 'Twist {:+.0f}° / {:.0f}°   |   {}'.format(
                         angle, STYLE_TWIST_DEGREES, 'STEP ACCENT' if now < limb.step_until else 'Step to play bass')
                 else:
-                    instruction = 'Tilt and hold for the next chord'
+                    instruction = ('Move: play chord | settle, sweep: next chord' if role == 'LH'
+                                   else 'Gentle: lower notes | strong: higher notes')
                 text(instruction, (x + 16, y + 187), face=small)
             text('{} | Chord turn {:.0f}°'.format(
                 mapping.leg_turns.status, abs(mapping.leg_turns.chord_degrees)),
                 (28, 623), face=small)
-            text('Twist both legs for the next style. Step for bass, move your wrists for melody.',
+            text('Left: motion selects chords. Right: motion selects notes. Rest: silence.',
                  (28, 647), face=small)
-            text('1–4 Select device   R / C Reset selected / all   , / . Change musical style', (28, 679), face=small)
+            text('1–4 Select   R / C Reset selected / all   , / . Style', (28, 679), face=small)
             text('Space Pause/resume   Esc Silence + pause   W Retry Bluetooth   Close window to quit', (28, 711), face=small)
             audio_status = 'AUDIO SIGNAL PRESENT' if signal else ('WAITING FOR GENERATED AUDIO' if state['playing'] else 'WAITING FOR MOVEMENT')
             text('{} | Level {:.5f} | {:.1f} dB | Output follows Mac audio settings'.format(audio_status, audio_peak, state['volume']), (28, 751), face=small)
@@ -335,6 +374,8 @@ def main():
                 child.wait()
         if log:
             log.close()
+        if diagnostics:
+            diagnostics.close()
         pygame.quit()
         instance_lock.close()
 
