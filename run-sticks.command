@@ -11,6 +11,10 @@ fi
 if ! "$TASK_PYTHON" -c 'import bleak, numpy, pygame, sounddevice' 2>/dev/null; then
   "$TASK_PYTHON" -m pip install -r requirements-sticks.txt
 fi
+if [[ "${1:-}" == "--tilt" ]]; then
+  shift
+  exec "$TASK_PYTHON" -m motion_music.sticks.tilt "$@"
+fi
 if [[ "${1:-}" == "--direct" ]]; then
   shift
   exec "$TASK_PYTHON" -m motion_music.sticks "$@"
