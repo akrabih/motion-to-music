@@ -3,6 +3,7 @@ import argparse
 import math
 import queue
 import time
+from pathlib import Path
 
 KEYS = (
     ('C major', 60, (0, 2, 4, 5, 7, 9, 11), ('C', 'D', 'E', 'F', 'G', 'A', 'B')),
@@ -13,9 +14,24 @@ SAMPLE_GAP = 0.20
 A_HELD = 1
 MIN_STEP, MAX_STEP = -7, 14
 
+CONFIG_PATH = Path(__file__).resolve().parents[2] / 'tilt.yaml'
+
+
+def load_degrees(path):
+    import yaml
+
+    try:
+        config = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        raise ValueError(f'Could not read {path}: {error}') from error
+    degrees = config.get('degrees_per_step') if isinstance(config, dict) else None
+    if type(degrees) not in (int, float) or not math.isfinite(degrees) or degrees <= 0:
+        raise ValueError(f'{path}: degrees_per_step must be a finite positive number')
+    return degrees
+
 
 class TiltInstrument:
-    def __init__(self, degrees=7, axis='x', direction=1):
+    def __init__(self, degrees, axis='x', direction=1):
         self.degrees = degrees
         self.gyro = 'g' + axis
         self.direction = direction
@@ -30,7 +46,7 @@ class TiltInstrument:
 
     @property
     def preview(self):
-        offset = math.floor(abs(self.angle) / self.degrees)
+        offset = math.floor(abs(self.angle) / self.degrees + 0.5)
         return min(MAX_STEP, max(MIN_STEP, self.step + int(math.copysign(offset, self.angle))))
 
     def pitch(self, step):
@@ -232,14 +248,17 @@ def run(args):
 
 def main():
     import fcntl
-    from pathlib import Path
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true', help='Play using the computer keyboard')
-    parser.add_argument('--degrees', type=float, default=7.0, help='Degrees per scale step')
+    parser.add_argument('--degrees', type=float, help='Override degrees_per_step from tilt.yaml')
     parser.add_argument('--axis', choices=('x', 'y', 'z'), default='x', help='Gyro axis for the twist')
     parser.add_argument('--invert', action='store_true', help='Reverse twist direction')
     args = parser.parse_args()
+    if args.degrees is None:
+        try:
+            args.degrees = load_degrees(CONFIG_PATH)
+        except ValueError as error:
+            parser.error(str(error))
     if not math.isfinite(args.degrees) or args.degrees <= 0:
         parser.error('--degrees must be finite and positive')
     lock_path = Path(__file__).resolve().parents[2] / '.sticks.lock'

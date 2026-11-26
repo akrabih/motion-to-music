@@ -43,9 +43,13 @@ shows your signed twist, the note highlighted for release, the key and tempo.
 The scale extends one octave below and two octaves above the starting tonic.
 At either end the selection stops at the last available note.
 
-**Tuning:** Start with **7° per scale step**. Pick the gyro axis that responds
-most to your wrist twist (the default is X), and use `--invert` if a right
-twist lowers the pitch in your grip.
+**Tuning:** Edit `degrees_per_step` in [tilt.yaml](tilt.yaml) (initially **7°**).
+The twist rounds to the nearest step in either direction. The threshold is
+halfway between adjacent steps, with ties rounding away from zero. For
+example, at the default setting, 12° through 16° all move two steps.
+Use `--degrees` for a one-run override. Pick the gyro axis that responds most
+to your wrist twist (the default is X), and use `--invert` if a right twist
+lowers the pitch in your grip.
 
 ```sh
 bash run-sticks.command --tilt --degrees 7 --axis x
