@@ -1,4 +1,64 @@
-# Motion to Music — hands and legs, sticks only
+# Motion to Music
+
+## Tilt to Tune
+
+Play a melody with two wrist sticks and a quiet backing pattern. This mode
+uses a local plucked synth, so each button release plays the selected pitch
+directly. Use the existing left and right M5StickC Plus2 firmware.
+
+```sh
+bash run-sticks.command --tilt
+bash run-sticks.command --tilt --demo
+```
+
+In demo mode, **Left/Right** plays the adjacent scale note, **Enter** repeats
+the current note, and **K** cycles the key. With sticks, wait until both
+show **Receiving**. **W** reconnects, **Space** mutes or unmutes, and **Esc**
+closes the instrument.
+
+| Control | What it does |
+| --- | --- |
+| Right A button | Press to start at the last selected note. Twist right to go up or left to go down. Release to play the highlighted note. |
+| Right A tap | Plays the same note again. Reposition freely with the button up. |
+| Left A tap | Cycles C major → E minor → F minor → C major. The current scale degree carries over to the new key. |
+| Left wrist movement | Stronger movement speeds up the quiet backing pattern. As you settle, the tempo drifts back toward 80 BPM. |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Ready
+    Ready --> Selecting: Press right A
+    Selecting --> Selecting: Twist through scale notes
+    Selecting --> Ready: Release and play highlighted note
+```
+
+| Key | Scale, bottom to top |
+| --- | --- |
+| C major | C · D · E · F · G · A · B · C |
+| E minor | E · F♯ · G · A · B · C · D · E |
+| F minor | F · G · A♭ · B♭ · C · D♭ · E♭ · F |
+
+**First phrase:** In C major, tap right A to play **Do**. Press again, twist
+right **14°**, and release on **Mi**. Tap again to repeat **Mi**. The screen
+shows your signed twist, the note highlighted for release, the key and tempo.
+The scale extends one octave below and two octaves above the starting tonic.
+At either end the selection stops at the last available note.
+
+**Tuning:** Start with **7° per scale step**. Pick the gyro axis that responds
+most to your wrist twist (the default is X), and use `--invert` if a right
+twist lowers the pitch in your grip.
+
+```sh
+bash run-sticks.command --tilt --degrees 7 --axis x
+bash run-sticks.command --tilt --axis y --invert
+```
+
+The right stick integrates signed gyro readings while A is held, with a small
+rate dead zone. The left stick smooths changes in acceleration magnitude into
+a tempo control. The backing plays a repeating root–fifth–third–fifth pattern
+in the selected key, around 80–128 BPM. To play along with a recording, select
+its key. Some melodies also use notes outside that key's scale.
+
+## Magenta Jam — hands and legs, sticks only
 
 ```sh
 bash run-sticks.command
