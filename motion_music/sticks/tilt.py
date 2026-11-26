@@ -1,0 +1,255 @@
+"""Button-controlled scale instrument for two M5StickC Plus2 devices."""
+import argparse
+import math
+import queue
+import time
+
+KEYS = (
+    ('C major', 60, (0, 2, 4, 5, 7, 9, 11), ('C', 'D', 'E', 'F', 'G', 'A', 'B')),
+    ('E minor', 64, (0, 2, 3, 5, 7, 8, 10), ('E', 'F#', 'G', 'A', 'B', 'C', 'D')),
+    ('F minor', 65, (0, 2, 3, 5, 7, 8, 10), ('F', 'G', 'Ab', 'Bb', 'C', 'Db', 'Eb')),
+)
+SAMPLE_GAP = 0.20
+A_HELD = 1
+MIN_STEP, MAX_STEP = -7, 14
+
+
+class TiltInstrument:
+    def __init__(self, degrees=7, axis='x', direction=1):
+        self.degrees = degrees
+        self.gyro = 'g' + axis
+        self.direction = direction
+        self.key = 0
+        self.step = 0
+        self.angle = 0.0
+        self.previous = {}
+        self.motion = 0.0
+        self.bpm = 80.0
+        self.beat = 0
+        self.next_beat = 0.0
+
+    @property
+    def preview(self):
+        offset = math.floor(abs(self.angle) / self.degrees)
+        return min(MAX_STEP, max(MIN_STEP, self.step + int(math.copysign(offset, self.angle))))
+
+    def pitch(self, step):
+        _, root, intervals, _ = KEYS[self.key]
+        octave, degree = divmod(step, 7)
+        return root + 12 * octave + intervals[degree]
+
+    def label(self, step):
+        return f'{KEYS[self.key][3][step % 7]}{self.pitch(step) // 12 - 1}'
+
+    def disconnect(self, role):
+        self.previous.pop(role, None)
+        if role == 'RH':
+            self.angle = 0.0
+        else:
+            self.motion = 0.0
+
+    def feed(self, role, packet, now):
+        held = bool(packet.buttons & A_HELD)
+        if role == 'LH':
+            value = math.sqrt(packet.ax ** 2 + packet.ay ** 2 + packet.az ** 2)
+        else:
+            value = self.direction * getattr(packet, self.gyro)
+            if abs(value) < 2:
+                value = 0.0
+        if not math.isfinite(value):
+            self.disconnect(role)
+            return None
+        previous = self.previous.get(role)
+        if previous and now <= previous[0]:
+            return None
+        self.previous[role] = (now, held, value)
+        if previous is None or now - previous[0] > SAMPLE_GAP:
+            # Require a fresh press after a gap, even if the stick reconnects held.
+            self.previous[role] = (now, None if held else False, value)
+            if role == 'RH':
+                self.angle = 0.0
+            else:
+                self.motion = 0.0
+            return None
+        before, was_held, last = previous
+        dt = now - before
+        if held and was_held is None:
+            self.previous[role] = (now, None, value)
+            return None
+        if role == 'LH':
+            target = min(1.0, max(0.0, (abs(value - 1.0) - 0.04) / 0.45))
+            self.motion += (target - self.motion) * (1 - math.exp(-dt / 0.35))
+            if held and was_held is False:
+                self.key = (self.key + 1) % len(KEYS)
+            return None
+        if held and was_held is False:
+            self.angle = 0.0
+        if was_held:
+            self.angle += (last + value) * dt / 2
+            if not held:
+                self.step = self.preview
+                self.angle = 0.0
+                return self.pitch(self.step)
+        return None
+
+    def backing(self, now, dt):
+        previous = self.previous.get('LH')
+        if previous is None or now - previous[0] > SAMPLE_GAP:
+            self.motion = 0.0
+        target = 80 + 48 * self.motion
+        self.bpm += (target - self.bpm) * (1 - math.exp(-dt / 0.45))
+        if now < self.next_beat:
+            return None
+        self.next_beat = now + 60 / self.bpm
+        degrees = (0, 4, 2, 4)
+        note = self.pitch(degrees[self.beat] - 7)
+        self.beat = (self.beat + 1) % len(degrees)
+        return note
+
+
+def build_sounds(pygame):
+    import numpy as np
+
+    rate = pygame.mixer.get_init()[0]
+    t = np.arange(int(rate * 0.35)) / rate
+    envelope = np.minimum(t / .008, 1) * np.exp(-9 * t) * np.minimum((.35 - t) / .035, 1)
+    sounds = {}
+    for root in range(36, 90):
+        phase = 2 * np.pi * 440 * 2 ** ((root - 69) / 12) * t
+        signal = (np.sin(phase) + .22 * np.sin(2 * phase) + .09 * np.sin(3 * phase)) * envelope
+        sounds[root] = pygame.sndarray.make_sound((signal * 14000).astype(np.int16))
+    return sounds
+
+
+def run(args):
+    import pygame
+    from motion_music.sticks.mapping import STICKS
+    from motion_music.bluetooth import BluetoothPair
+
+    instrument = TiltInstrument(args.degrees, args.axis, -1 if args.invert else 1)
+    events = queue.SimpleQueue()
+    status = {role: 'Waiting for packets' for role in STICKS}
+
+    def connect():
+        return BluetoothPair(STICKS, lambda role, packet: events.put((role, 'packet', packet, time.monotonic())),
+                             lambda role, message: events.put((role, 'status', message, None)),
+                             lambda role: events.put((role, 'lost', None, None)), retry=True)
+
+    pygame.mixer.init(frequency=44100, size=-16, channels=1, buffer=256, allowedchanges=0)
+    pygame.display.init()
+    pygame.font.init()
+    pygame.mixer.set_num_channels(8)
+    pygame.mixer.set_reserved(2)
+    melody = pygame.mixer.Channel(1)
+    bass = pygame.mixer.Channel(0)
+    bass.set_volume(.16)
+    sounds = build_sounds(pygame)
+    screen = pygame.display.set_mode((900, 450))
+    pygame.display.set_caption('Tilt to Tune')
+    title = pygame.font.Font(None, 49)
+    font = pygame.font.Font(None, 27)
+    clock = pygame.time.Clock()
+    receiver = None
+    previous_time = time.monotonic()
+    playing = True
+    muted = False
+
+    def enabled_pitch(pitch):
+        if pitch is not None and not muted:
+            melody.play(sounds[pitch])
+
+    try:
+        if not args.demo:
+            receiver = connect()
+        while playing:
+            now = time.monotonic()
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    playing = False
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        playing = False
+                    elif event.key == pygame.K_SPACE:
+                        muted = not muted
+                        pygame.mixer.stop()
+                    elif args.demo and event.key == pygame.K_k:
+                        instrument.key = (instrument.key + 1) % len(KEYS)
+                    elif args.demo and event.key == pygame.K_RETURN:
+                        enabled_pitch(instrument.pitch(instrument.step))
+                    elif args.demo and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                        offset = 1 if event.key == pygame.K_RIGHT else -1
+                        instrument.step = min(MAX_STEP, max(MIN_STEP, instrument.step + offset))
+                        enabled_pitch(instrument.pitch(instrument.step))
+                    elif event.key == pygame.K_w and receiver:
+                        receiver.stop()
+                        events = queue.SimpleQueue()
+                        for role in STICKS:
+                            instrument.disconnect(role)
+                        receiver = connect()
+            while not events.empty():
+                role, kind, value, timestamp = events.get_nowait()
+                if kind == 'lost':
+                    instrument.disconnect(role)
+                    status[role] = 'Disconnected'
+                elif kind == 'status':
+                    status[role] = str(value)
+                elif now - timestamp <= SAMPLE_GAP:
+                    status[role] = 'Receiving'
+                    enabled_pitch(instrument.feed(role, value, timestamp))
+            note = instrument.backing(now, now - previous_time)
+            previous_time = now
+            if note is not None and not muted:
+                bass.play(sounds[note])
+
+            screen.fill((19, 24, 35))
+            def draw(label, x, y, face=font, color=(230, 235, 246)):
+                screen.blit(face.render(label, True, color), (x, y))
+            draw(KEYS[instrument.key][0], 28, 22, title)
+            draw(f'{instrument.label(instrument.step)} anchor    {instrument.label(instrument.preview)} selected'
+                 f'    {instrument.angle:+.1f}°    {instrument.bpm:.0f} BPM', 28, 86)
+            start = min(7, max(MIN_STEP, instrument.preview - 3))
+            for index in range(8):
+                step = start + index
+                x = 28 + 106 * index
+                selected = step == instrument.preview
+                pygame.draw.rect(screen, (45, 101, 94) if selected else (45, 55, 74),
+                                 (x, 140, 96, 102), border_radius=8)
+                draw(instrument.label(step), x + 14, 178)
+            draw('Right A: hold, twist, release to play. Left A: tap to change key.', 28, 276)
+            draw('Left movement changes backing tempo. Space silences. Esc exits.', 28, 307)
+            for index, (role, name) in enumerate(STICKS.items()):
+                detail = 'Keyboard demo' if args.demo else status[role]
+                draw(f'{name}: {detail[:56]}', 28, 344 + 27 * index)
+            if args.demo:
+                draw('Demo: Left/Right plays adjacent notes. Enter repeats. K changes key.', 28, 407)
+            pygame.display.flip()
+            clock.tick(90)
+    finally:
+        if receiver:
+            receiver.stop()
+        pygame.quit()
+
+
+def main():
+    import fcntl
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--demo', action='store_true', help='Play using the computer keyboard')
+    parser.add_argument('--degrees', type=float, default=7.0, help='Degrees per scale step')
+    parser.add_argument('--axis', choices=('x', 'y', 'z'), default='x', help='Gyro axis for the twist')
+    parser.add_argument('--invert', action='store_true', help='Reverse twist direction')
+    args = parser.parse_args()
+    if not math.isfinite(args.degrees) or args.degrees <= 0:
+        parser.error('--degrees must be finite and positive')
+    lock_path = Path(__file__).resolve().parents[2] / '.sticks.lock'
+    with lock_path.open('a+') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.exit(1, 'Close the other stick receiver first.\n')
+        run(args)
+
+
+if __name__ == '__main__':
+    main()
