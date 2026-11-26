@@ -164,7 +164,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--check', action='store_true', help='check prerequisites without building or connecting')
-    args = parser.parse_args()
+    parser.add_argument('--tilt-python', type=Path, help=argparse.SUPPRESS)
+    args, tilt_options = parser.parse_known_args()
+    if tilt_options and args.tilt_python is None:
+        parser.error('unrecognized arguments: ' + ' '.join(tilt_options))
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SetupError('Run this command on the Apple Silicon Mac with MRT2 installed, using native ARM Python (not Rosetta).')
     if int(platform.mac_ver()[0].split('.')[0]) < 14:
@@ -188,8 +191,10 @@ def main():
     cache.mkdir(parents=True, exist_ok=True)
     print('First launch builds an isolated MRT2 app and may take a long time. Later launches reuse it.', flush=True)
     app = build(cache)
-    cmd = [sys.executable, '-m', 'motion_music.sticks.jam', '--app', app,
-           '--model', model, '--resources', resources]
+    python = args.tilt_python or sys.executable
+    module = 'motion_music.sticks.tilt' if args.tilt_python else 'motion_music.sticks.jam'
+    cmd = [python, '-m', module, '--app', app, '--model', model, '--resources', resources,
+           *tilt_options]
     if args.demo:
         cmd.append('--demo')
     run(cmd, cwd=ROOT)

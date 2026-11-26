@@ -151,6 +151,12 @@ def prepare_jam(source):
         [_motionBridge requestPlaying:body[@"value"] ? [body[@"value"] boolValue] : !_isPlaying];
         return;
     }''')
+    patch(controller, "    state[@\"prompt\"] = savedPrompt ?: @\"\";",
+          "    state[@\"prompt\"] = NSProcessInfo.processInfo.environment[@\"MOTION_ACCOMPANIMENT_PROMPT\"] ?: savedPrompt ?: @\"\";")
+    patch(controller, "        NSString* promptToUse = _currentPromptText.length > 0 ? _currentPromptText\n                                : (savedPrompt.length > 0 ? savedPrompt : @\"\");",
+          "        NSString* promptToUse = _currentPromptText.length > 0 ? _currentPromptText\n                                : (NSProcessInfo.processInfo.environment[@\"MOTION_ACCOMPANIMENT_PROMPT\"] ?: savedPrompt ?: @\"\");")
+    patch(controller, "                    [[NSUserDefaults standardUserDefaults] setObject:prompt forKey:@\"Jam_Prompt\"];",
+          "                    if (!NSProcessInfo.processInfo.environment[@\"MOTION_ACCOMPANIMENT_PROMPT\"])\n                        [[NSUserDefaults standardUserDefaults] setObject:prompt forKey:@\"Jam_Prompt\"];")
     header = jam / 'JamAppController.h'
     patch(header, 'struct JamSharedState {',
           'struct JamSharedState {\n    std::atomic<float> motionAudioPeak{0.0f};')
