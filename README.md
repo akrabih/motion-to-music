@@ -62,6 +62,29 @@ a tempo control. The backing plays a repeating root–fifth–third–fifth patt
 in the selected key, around 80–128 BPM. To play along with a recording, select
 its key. Some melodies also use notes outside that key's scale.
 
+### Play with Magenta accompaniment
+
+```sh
+bash run-sticks.command --tilt --magenta
+bash run-sticks.command --tilt --magenta --demo
+```
+
+This mode uses the same Apple Silicon Mac, MRT2 model and resources as the
+Magenta Jam launcher below. It starts a separate Motion Jam window. Wait for
+**Magenta accompaniment** on the Tilt to Tune dashboard.
+
+Play the tune with the right stick as usual. Every release still sounds
+immediately through the local synth and also sends the pitch to Jam.
+The left wrist's tempo controls the spacing of low notes used to guide the
+backing. Jam starts with a soft acoustic-piano prompt, which you can edit in
+its window. Its audio is generated, so the BPM is a guide and the backing can
+embellish your melody. Space silences both parts. If Jam closes during a
+session, you can keep playing the local melody.
+
+Try alternating **G–E**, **A–E**, **B–E**, and **D–E** in C major mode.
+Your melody carries the riff, and Jam improvises around it. Run
+`bash run-sticks.command --tilt` for the local backing pattern.
+
 ## Magenta Jam — hands and legs, sticks only
 
 ```sh
