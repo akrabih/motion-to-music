@@ -137,11 +137,13 @@ def build_sounds(pygame):
     return sounds
 
 
-def run(args):
+def run(args, jam=None):
     import pygame
+    from motion_music.sticks.accompaniment import AccompanimentGuide
     from motion_music.sticks.mapping import STICKS
     from motion_music.bluetooth import BluetoothPair
 
+    guide = AccompanimentGuide() if jam else None
     instrument = TiltInstrument(args.degrees, args.axis, -1 if args.invert else 1)
     events = queue.SimpleQueue()
     status = {role: 'Waiting for packets' for role in STICKS}
@@ -173,6 +175,8 @@ def run(args):
     def enabled_pitch(pitch):
         if pitch is not None and not muted:
             melody.play(sounds[pitch])
+            if guide is not None:
+                guide.play(pitch, time.monotonic())
 
     try:
         if not args.demo:
@@ -188,6 +192,8 @@ def run(args):
                     elif event.key == pygame.K_SPACE:
                         muted = not muted
                         pygame.mixer.stop()
+                        if guide is not None:
+                            guide.clear()
                     elif args.demo and event.key == pygame.K_k:
                         instrument.key = (instrument.key + 1) % len(KEYS)
                     elif args.demo and event.key == pygame.K_RETURN:
@@ -198,6 +204,8 @@ def run(args):
                         enabled_pitch(instrument.pitch(instrument.step))
                     elif event.key == pygame.K_w and receiver:
                         receiver.stop()
+                        if guide is not None:
+                            guide.clear()
                         events = queue.SimpleQueue()
                         for role in STICKS:
                             instrument.disconnect(role)
@@ -206,21 +214,37 @@ def run(args):
                 role, kind, value, timestamp = events.get_nowait()
                 if kind == 'lost':
                     instrument.disconnect(role)
+                    if role == 'RH' and guide is not None:
+                        guide.clear()
                     status[role] = 'Disconnected'
                 elif kind == 'status':
                     status[role] = str(value)
                 elif now - timestamp <= SAMPLE_GAP:
                     status[role] = 'Receiving'
                     enabled_pitch(instrument.feed(role, value, timestamp))
+            if not playing:
+                break
+            now = time.monotonic()
             note = instrument.backing(now, now - previous_time)
             previous_time = now
-            if note is not None and not muted:
-                bass.play(sounds[note])
+            if jam:
+                bridge, child = jam
+                if child.poll() is not None:
+                    backing_status = 'Magenta closed | Melody only'
+                else:
+                    ready = bridge.poll(now)
+                    backing_status = 'Magenta accompaniment' if ready else 'Waiting for Magenta | Melody still playable'
+                    bridge.send(guide.state(now, instrument.bpm, beat=note is not None))
+            else:
+                backing_status = 'Local accompaniment'
+                if note is not None and not muted:
+                    bass.play(sounds[note])
 
             screen.fill((19, 24, 35))
             def draw(label, x, y, face=font, color=(230, 235, 246)):
                 screen.blit(face.render(label, True, color), (x, y))
             draw(KEYS[instrument.key][0], 28, 22, title)
+            draw(backing_status, 290, 34)
             draw(f'{instrument.label(instrument.step)} anchor    {instrument.label(instrument.preview)} selected'
                  f'    {instrument.angle:+.1f}°    {instrument.bpm:.0f} BPM', 28, 86)
             start = min(7, max(MIN_STEP, instrument.preview - 3))
@@ -253,7 +277,13 @@ def main():
     parser.add_argument('--degrees', type=float, help='Override degrees_per_step from tilt.yaml')
     parser.add_argument('--axis', choices=('x', 'y', 'z'), default='x', help='Gyro axis for the twist')
     parser.add_argument('--invert', action='store_true', help='Reverse twist direction')
+    parser.add_argument('--app', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--model', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--resources', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    jam_paths = (args.app, args.model, args.resources)
+    if any(jam_paths) and not all(jam_paths):
+        parser.error('Magenta requires an app, model, and resources together')
     if args.degrees is None:
         try:
             args.degrees = load_degrees(CONFIG_PATH)
@@ -267,7 +297,13 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, 'Close the other stick receiver first.\n')
-        run(args)
+        if all(jam_paths):
+            from motion_music.sticks.accompaniment import launch_jam
+
+            with launch_jam(*jam_paths) as jam:
+                run(args, jam)
+        else:
+            run(args)
 
 
 if __name__ == '__main__':
