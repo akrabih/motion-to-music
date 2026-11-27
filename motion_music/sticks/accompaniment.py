@@ -7,7 +7,12 @@ import subprocess
 
 from motion_music.sticks.bridge import Bridge
 
-ACOUSTIC_PROMPT = 'Soft acoustic piano accompaniment, sparse low-register bass and chords, no drums or lead melody'
+ACOUSTIC_PROMPT = (
+    'Acoustic cinematic accompaniment. Warm piano chords and soft bass follow the live melody. '
+    'Legato strings harmonize with the piano and answer in the gaps. '
+    'Brushed percussion supports the pulse. Develop simple motifs with chord inversions and dynamics. '
+    'If a phrase suggests a familiar song, echo its harmonic feel. Keep the live melody in front.'
+)
 RETRIGGER_GAP = 0.06
 NOTE_LENGTH = 0.28
 BEAT_PULSE = 0.16
