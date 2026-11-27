@@ -88,6 +88,15 @@ class Synth:
                 elif voice.note == 38:
                     signal = 0.7 * self.random.uniform(-1, 1, frames) + 0.3 * np.sin(2 * np.pi * 180 * t)
                     envelope = np.exp(-t * 22)
+                elif voice.note == 45:
+                    phase = 2 * np.pi * (95 * t + 2.1 * (1 - np.exp(-t * 23)))
+                    signal = 0.85 * np.sin(phase) + 0.15 * np.sin(1.57 * phase)
+                    envelope = np.minimum(t / .003, 1) * np.exp(-t * 15)
+                elif voice.note == 49:
+                    noise = self.random.uniform(-1, 1, frames + 1)
+                    ring = np.sin(2 * np.pi * 2710 * t) + np.sin(2 * np.pi * 4133 * t)
+                    signal = .33 * np.diff(noise) + .10 * ring
+                    envelope = np.minimum(t / .005, 1) * np.exp(-t * 11)
                 else:
                     noise = self.random.uniform(-1, 1, frames + 1)
                     signal = np.diff(noise) * 0.45

@@ -10,3 +10,5 @@ recordings/
 
 .sticks.json
 .sticks.lock
+
+.camera-venv/

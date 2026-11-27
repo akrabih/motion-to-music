@@ -64,6 +64,13 @@ def main():
         state.update(volume=-18, volume_active=True, guidance=3.25, guidance_active=True)
         until(lambda ack: abs(ack.get('volume', 99) + 18) < 0.01 and abs(ack.get('guidance', 99) - 3.25) < 0.01)
         print('PASS: Volume and Notes strength reached the native controls.', flush=True)
+        drum_baseline = initial['drums_guidance']
+        state.update(playing=True, drum_boost=3.)
+        until(lambda ack: abs(ack.get('drums_guidance', -1) - min(5., drum_baseline + 3.)) < .01)
+        state.update(playing=False)
+        until(lambda ack: abs(ack.get('drums_guidance', -1) - drum_baseline) < .01)
+        del state['drum_boost']
+        print('PASS: Drum guidance responds to a stroke and returns to baseline on pause.', flush=True)
         state.update(guidance_active=False)
         for chaos, temperature, topk in ((0.1, 0.6, 28), (0.9, 1.8, 420)):
             state.update(chaos=chaos, chaos_active=True)

@@ -13,6 +13,60 @@ This version connects four IMUs to Magenta MRT2 Jam:
 | 01-L | Left lower leg | Root bass accents and left-leg twist |
 | 01-R | Right lower leg | Fifth bass accents and right-leg twist |
 
+## Full-body dance mode
+
+```sh
+bash run-camera.command --no-legs
+```
+
+Close other Motion to Music windows, then face the camera and step back until
+it can see your hands overhead and both feet. MediaPipe tracks your pose on the Mac.
+
+- **Sweep your right hand up** from hip height to above your shoulders to
+  play C4 through C5. Sweep down to descend.
+- **Raise your left hand** to bring up Magenta's backing track. Lower it to
+  hip height to mute the backing. The melody, bass, and drums stay audible
+  as you change the backing level. The dashboard shows the backing percentage.
+- **Left leg up** plays a low tom and **left leg down** plays a kick.
+  **Right leg up** plays a closed hi-hat and **right leg down** plays a snare.
+  Quicker strokes hit harder. Bring both legs down close together to add a
+  short cymbal accent over the kick and snare.
+- **Play bass with your downsteps.** The left leg adds C3 to the kick and the
+  right leg adds G2 to the snare. Alternate them for a bass line or play them
+  together. Both notes sit below the right-hand melody.
+- **Turn your shoulders and hips together** to advance one Magenta preset.
+  The active preset appears at the top right. Use **, / .** to browse styles
+  manually and **Space** to pause.
+
+Add `--demo` to watch the gestures in a simulated performance. If you
+wear **01-L** and **01-R**, run `bash run-camera.command` to enable their
+paired turn as a backup when camera torso tracking is unavailable. Press **W**
+to reconnect the sensors.
+
+## Camera hands, no sticks
+
+Close any other Motion to Music session, then run:
+
+```sh
+bash run-camera.command --hands
+```
+
+The first launch installs MediaPipe and OpenCV and downloads the hand model.
+Allow camera access if macOS asks. Face the camera so both hands fit in the
+preview. Camera frames are used locally for tracking and display.
+
+- **Right hand:** pinch thumb and index finger to play. Move the pinch up
+  or down to change melody notes. Open your fingers to release.
+- **Left hand:** move over a chord zone (C, Am, F or G), then pinch to select
+  and hear that chord. It stays selected for the right-hand melody.
+- **1 / 2** set the right hand's low / high pose. **S** swaps the two roles
+  if your camera already mirrors its feed. **Space** pauses; **Esc** quits.
+
+For another webcam use `bash run-camera.command --hands --camera-index 1`. To try the
+same instrument without opening a camera, use `bash run-camera.command --hands --demo`.
+Magenta Jam generates the audio from the selected pitches and its current
+style. The original sticks launcher remains available.
+
 ## Physical setup
 
 1. Strap 00-L/R to your wrists and 01-L/R to your lower legs. Keep the sensors
