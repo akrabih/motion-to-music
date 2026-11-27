@@ -227,14 +227,16 @@ def run(args, jam=None):
             now = time.monotonic()
             note = instrument.backing(now, now - previous_time)
             previous_time = now
+            bpm = instrument.bpm
             if jam:
+                bpm = guide.tempo(now, instrument.bpm)
                 bridge, child = jam
                 if child.poll() is not None:
                     backing_status = 'Magenta closed | Melody only'
                 else:
                     ready = bridge.poll(now)
                     backing_status = 'Magenta accompaniment' if ready else 'Waiting for Magenta | Melody still playable'
-                    bridge.send(guide.state(now, instrument.bpm, beat=note is not None))
+                    bridge.send(guide.state(now, instrument.bpm))
             else:
                 backing_status = 'Local accompaniment'
                 if note is not None and not muted:
@@ -246,7 +248,7 @@ def run(args, jam=None):
             draw(KEYS[instrument.key][0], 28, 22, title)
             draw(backing_status, 290, 34)
             draw(f'{instrument.label(instrument.step)} anchor    {instrument.label(instrument.preview)} selected'
-                 f'    {instrument.angle:+.1f}°    {instrument.bpm:.0f} BPM', 28, 86)
+                 f'    {instrument.angle:+.1f}°    {bpm:.0f} BPM', 28, 86)
             start = min(7, max(MIN_STEP, instrument.preview - 3))
             for index in range(8):
                 step = start + index
@@ -256,7 +258,8 @@ def run(args, jam=None):
                                  (x, 140, 96, 102), border_radius=8)
                 draw(instrument.label(step), x + 14, 178)
             draw('Right A: hold, twist, release to play. Left A: tap to change key.', 28, 276)
-            draw('Left movement changes backing tempo. Space silences. Esc exits.', 28, 307)
+            tempo_help = 'Both hands guide the beat.' if jam else 'Left movement changes backing tempo.'
+            draw(f'{tempo_help} Space silences. Esc exits.', 28, 307)
             for index, (role, name) in enumerate(STICKS.items()):
                 detail = 'Keyboard demo' if args.demo else status[role]
                 draw(f'{name}: {detail[:56]}', 28, 344 + 27 * index)

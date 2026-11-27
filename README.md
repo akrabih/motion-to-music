@@ -75,14 +75,14 @@ Magenta Jam launcher below. It starts a separate Motion Jam window. Wait for
 
 Play the tune with the right stick as usual. Every release still sounds
 immediately through the local synth and also sends the pitch to Jam.
-The left wrist's tempo controls the spacing of low notes used to guide the
-backing. The default Jam prompt asks for piano and bass, harmonizing strings,
-and brushed percussion. The strings can answer in gaps while the piano
-develops the harmony around even a simple melody. The prompt asks Jam to
-echo the harmonic feel of familiar phrases. Jam generates the backing from
-the prompt and live notes, so song recognition and exact tempo matching
-are not guaranteed. You can edit the prompt in the Jam window. Space silences
-both parts. If Jam closes during a session, you can keep playing the local melody.
+The beat cues use recent right-hand note spacing and left-wrist movement.
+The dashboard shows the combined cue tempo. Jam is prompted to choose
+instruments such as guitar, violin, piano, and light percussion to fit the
+phrase, to harmonize their parts, and to leave the live melody up front.
+It can echo the harmonic feel of familiar phrases. The generated arrangement
+can vary, including how closely it follows the beat cues. You can edit the
+prompt in the Jam window. Space silences both parts. If Jam closes during a
+session, you can keep playing the local melody.
 
 Try alternating **G–E**, **A–E**, **B–E**, and **D–E** in C major mode.
 Your melody carries the riff, and Jam improvises around it. Run
