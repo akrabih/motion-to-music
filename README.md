@@ -19,29 +19,46 @@ This version connects four IMUs to Magenta MRT2 Jam:
 bash run-camera.command --no-legs
 ```
 
-Close other Motion to Music windows, then face the camera and step back until
-it can see your hands overhead and both feet. MediaPipe tracks your pose on the Mac.
+Close other Motion to Music windows and step far enough back for the
+camera to see your body. Dance freely. The app tracks your movement on the Mac
+and uses it to steer music as Magenta MRT2 generates it.
 
-- **Sweep your right hand up** from hip height to above your shoulders to
-  play C4 through C5. Sweep down to descend.
-- **Raise your left hand** to bring up Magenta's backing track. Lower it to
-  hip height to mute the backing. The melody, bass, and drums stay audible
-  as you change the backing level. The dashboard shows the backing percentage.
-- **Left leg up** plays a low tom and **left leg down** plays a kick.
-  **Right leg up** plays a closed hi-hat and **right leg down** plays a snare.
-  Quicker strokes hit harder. Bring both legs down close together to add a
-  short cymbal accent over the kick and snare.
-- **Play bass with your downsteps.** The left leg adds C3 to the kick and the
-  right leg adds G2 to the snare. Alternate them for a bass line or play them
-  together. Both notes sit below the right-hand melody.
-- **Turn your shoulders and hips together** to advance one Magenta preset.
-  The active preset appears at the top right. Use **, / .** to browse styles
-  manually and **Space** to pause.
+- **Movement intensity** across your arms, torso, and legs controls the lift
+  and volume of the music. When you settle, it fades.
+- **Smooth movement** favors steadier phrasing and a softer local tone.
+  **Sharper changes in direction** add more variation and a brighter tone.
+- **Opening and closing your shape** guides how high the melody goes and
+  how much the harmony opens up. The movement can come from either side
+  or travel across the body.
 
-Add `--demo` to watch the gestures in a simulated performance. If you
-wear **01-L** and **01-R**, run `bash run-camera.command` to enable their
-paired turn as a backup when camera torso tracking is unavailable. Press **W**
-to reconnect the sensors.
+- **Tap or step with either foot** to play a bass note on the footfall. A wider
+  stance gives you a deeper bass register, and a sharper landing makes a
+  stronger note. Your feet set the rhythm, and the bass also guides Magenta
+  when the backing is playing. The leg briefly lights up and a ring marks
+  the landing. Green is the higher bass note, blue is the middle note,
+  and amber is the lowest note.
+- **Twist your shoulders and hips together** to advance one Magenta style.
+  Face forward again before the next twist.
+
+There is no required routine. The camera preview is clean, and
+`--demo` shows flowing movement, bass steps, a style twist, and a return to stillness.
+Use **Space** to pause, **Esc** to quit, and **, / .** to browse Magenta presets.
+
+### Guided practice
+
+Add `--practice` to try the earlier movement phrase. The window shows each
+cue and advances as you complete it.
+
+| Dance movement | Sound |
+| --- | --- |
+| Step sideways and open both arms together | Starts the Magenta backing. It stays on while you dance. |
+| Soften both knees, then rise and sweep both arms up | Plays the next chord in C → Am → F → G. If the backing is on, it follows that harmony. |
+| Turn your shoulders and hips together | Advances one Magenta preset. Face forward again before the next twist. |
+| Step back in and gather both arms toward your body | Stops the backing. |
+
+Try **open → rise → twist → rise → gather**. Add `--demo` to play
+the guided sequence automatically. Optional 01 leg sensors can help with the
+twist when you run without `--no-legs`. Press **W** to reconnect them.
 
 ## Camera hands, no sticks
 

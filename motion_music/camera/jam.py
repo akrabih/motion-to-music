@@ -15,6 +15,7 @@ from motion_music.camera.instrument import CameraInstrument, CHORDS, CHORD_BOUND
 from motion_music.camera.vision import BodyTracker, CONNECTIONS, HandTracker, Webcam
 from motion_music.camera.body import BodyInstrument, POSE_TIMEOUT, demo_pose
 from motion_music.camera.body_view import draw_body
+from motion_music.camera.flow import FlowInstrument, flow_demo_pose
 from motion_music.camera.leg_styles import LegReceiver, LegStyles
 from motion_music.sticks.bridge import Bridge
 
@@ -152,32 +153,39 @@ def run(args):
     import pygame
 
     body = args.body
-    instrument = BodyInstrument() if body else CameraInstrument()
+    flow = body and not args.practice
+    if flow:
+        instrument = FlowInstrument()
+    elif body:
+        instrument = BodyInstrument(practice=True)
+    else:
+        instrument = CameraInstrument()
     legs = LegStyles() if body and not args.no_legs else None
     receiver = None
     pygame.display.init()
     screen = pygame.display.set_mode((1050, 650))
     pygame.display.set_caption('' if body else 'Motion to Music — Hands')
-    if not body:
+    if not body or args.practice:
         pygame.font.init()
         fonts = tuple(pygame.font.Font(None, size) for size in (38, 25, 21))
     clock = pygame.time.Clock()
     webcam = None
     synth = None
-    active_melody = None
-    active_bass = set()
-    drums_enabled = False
+    sounding_notes = set()
+    sounding_bass = None
+    local_controls = None
+    demo = flow_demo_pose if flow else demo_pose if body else demo_hands
     try:
         if body:
             from sounddevice import PortAudioError
             from motion_music.synth import Synth
 
             synth = Synth()
-            synth.volume = .9
+            synth.volume = .62 if flow else .9
             try:
                 synth.start()
             except PortAudioError as error:
-                raise RuntimeError(f'Could not open the output for melody, bass, and drums: {error}') from error
+                raise RuntimeError(f'Could not open the output for the camera instrument: {error}') from error
         with native_jam(args.app, args.model, args.resources) as (bridge, process, log_path):
             if not args.demo:
                 webcam = Webcam(args.camera_index, args.tracking_model, BodyTracker if body else HandTracker)
@@ -241,7 +249,7 @@ def run(args):
                 timeout = POSE_TIMEOUT if body else .18
                 elapsed = now - ready_since if ready_since is not None else None
                 if args.demo:
-                    observations = (demo_pose(elapsed) if body else demo_hands(elapsed)) if elapsed is not None else None
+                    observations = demo(elapsed) if elapsed is not None else None
                     frame_time = now
                 else:
                     frame_time = frame.timestamp if frame else None
@@ -253,13 +261,6 @@ def run(args):
                 if ready and frame_time != last_frame_time and frame_time is not None and now - frame_time <= timeout:
                     instrument.observe(observations, frame_time)
                     last_frame_time = frame_time
-                    if synth is not None:
-                        for note, velocity in instrument.drum_hits:
-                            synth.send('note_on', channel=9, note=note, velocity=velocity)
-                if synth is not None:
-                    if drums_enabled and not (ready and instrument.enabled):
-                        synth.send('control_change', channel=9, control=120, value=0)
-                    drums_enabled = ready and instrument.enabled
                 if legs is not None:
                     if receiver is not None:
                         receiver.drain(legs, instrument.enabled and ready)
@@ -268,24 +269,34 @@ def run(args):
                         instrument.advance_style(now)
                 state = instrument.tick(now)
                 if synth is not None:
-                    melody = instrument.melody(now) if ready else None
-                    if melody != active_melody:
-                        if active_melody is not None:
-                            synth.send('note_off', channel=0, note=active_melody)
-                        if melody is not None:
-                            synth.send('note_on', channel=0, note=melody, velocity=115)
-                        active_melody = melody
-                    bass = instrument.bass_notes(now) if ready else set()
-                    for note in active_bass - bass:
-                        synth.send('note_off', channel=2, note=note)
-                    for note in bass - active_bass:
-                        synth.send('note_on', channel=2, note=note, velocity=91)
-                    active_bass = bass
+                    notes = set(instrument.local_notes(now)) if ready else set()
+                    if flow and notes:
+                        controls = instrument.local_controls()
+                        if controls != local_controls:
+                            expression, brightness = controls
+                            synth.send('control_change', channel=0, control=11, value=expression)
+                            synth.send('control_change', channel=0, control=74, value=brightness)
+                            local_controls = controls
+                    for note in sounding_notes - notes:
+                        synth.send('note_off', channel=0, note=note)
+                    for note in notes - sounding_notes:
+                        synth.send('note_on', channel=0, note=note, velocity=89 if flow else 92)
+                    sounding_notes = notes
+                    bass = instrument.bass_hit(now) if flow and ready else None
+                    if bass != sounding_bass:
+                        if sounding_bass is not None:
+                            synth.send('note_off', channel=2, note=sounding_bass.note)
+                        if bass is not None:
+                            synth.send('note_on', channel=2, note=bass.note, velocity=bass.velocity)
+                        sounding_bass = bass
                 bridge.send(dict(state, playing=state['playing'] and ready, notes=state['notes'] if ready else [],
                                  transport_request_seq=request_seq, transport_request_playing=instrument.enabled))
                 rgb = frame.rgb if frame else None
                 if body:
-                    draw_body(pygame, screen, observations if args.demo else None, rgb)
+                    draw_body(pygame, screen, observations if args.demo else None, rgb,
+                              practice=instrument.practice if args.practice else None,
+                              step=instrument.step_feedback(now) if flow and ready else None, now=now,
+                              fonts=fonts if args.practice else None, paused=not instrument.enabled)
                 else:
                     source = 'Demo' if args.demo else webcam.status
                     transport = 'Paused' if not instrument.enabled else 'Jam ready' if ready else 'Loading Magenta…'
@@ -313,7 +324,10 @@ def main():
 
     parser.add_argument('--camera-index', type=int, default=0)
     parser.add_argument('--demo', action='store_true')
+    parser.add_argument('--practice', action='store_true', help='Show a guided full-body practice phrase')
     args = parser.parse_args()
+    if args.practice and not args.body:
+        parser.error('--practice requires --body')
     if not args.demo and (args.tracking_model is None or not args.tracking_model.is_file()):
         parser.error('--tracking-model must point to the MediaPipe Landmarker model')
     with LOCK.open('a+') as lock:

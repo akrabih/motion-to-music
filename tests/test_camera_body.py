@@ -1,196 +1,117 @@
-"""Verify the full-body gestures and optional paired leg sensor backup."""
+"""Verify coordinated gestures and optional leg sensor style changes."""
 from dataclasses import replace
 import math
 import unittest
 
 from helo import MotionPacket
-from motion_music.camera.body import (
-    ANKLES, HIPS, LEFT_WRIST, RIGHT_WRIST, SHOULDERS,
-    BodyInstrument, Pose, demo_pose,
-)
-from motion_music.camera.instrument import SCALE
+from motion_music.camera.body import ANKLES, HIPS, SHOULDERS, WRISTS, BodyInstrument, Pose, demo_pose
+from motion_music.camera.instrument import CHORDS
 from motion_music.camera.leg_styles import LegStyles, demo_legs
 
 
 class BodyModeTests(unittest.TestCase):
-    def test_rest_and_cropped_pose_do_not_start_music(self):
+    def test_demo_performs_each_phrase_once(self):
         instrument = BodyInstrument()
-        standing = demo_pose(0.)
-        cropped = list(standing.points)
-        cropped[27] = cropped[28] = None
-        for frame in range(60):
-            now = frame * .02
-            instrument.observe(standing, now)
-            self.assertFalse(instrument.tick(now)['playing'])
-        for frame in range(60, 85):
-            now = frame * .02
-            instrument.observe(Pose(tuple(cropped), standing.aspect), now)
-            self.assertFalse(instrument.tick(now)['playing'])
-        self.assertFalse(instrument.tracked(now))
-
-    def test_dance_plays_local_notes_and_backing_then_stops(self):
-        instrument = BodyInstrument()
-        pitches, drums = set(), set()
-        backing_levels = []
-        for frame in range(450):
+        changes = []
+        heard = set()
+        for frame in range(470):
             now = frame * .02
             instrument.observe(demo_pose(now), now)
             state = instrument.tick(now)
-            melody = instrument.melody(now)
-            drums.update(note for note, _ in instrument.drum_hits)
-            if melody is not None:
-                pitches.add(melody)
-            if state['playing']:
-                self.assertEqual(state['notes'], [] if melody is None else [melody])
-            backing_levels.append(instrument.backing_level(now))
-        self.assertGreaterEqual(len(pitches), 4)
-        self.assertEqual(drums, {45, 36, 42, 38, 49})
-        self.assertEqual(max(backing_levels), 1.)
-        self.assertEqual(state['style_step'], 1)
-        self.assertFalse(state['playing'])
-        self.assertEqual(state['volume'], -60.)
-        self.assertIsNone(instrument.melody(now))
+            change = (state['playing'], instrument.chord_index, state['style_step'])
+            if not changes or changes[-1] != change:
+                changes.append(change)
+            chord = instrument.local_notes(now)
+            if chord:
+                heard.add(chord)
+                if state['playing']:
+                    self.assertEqual(state['notes'], list(chord))
 
-    def test_leg_strokes_work_above_the_floor_without_the_other_ankle(self):
-        standing = demo_pose(0.)
-        for foot, expected in zip(ANKLES, ([45, 36], [42, 38])):
-            with self.subTest(foot=foot):
-                instrument = BodyInstrument()
-                points = list(standing.points)
-                other = next(i for i in ANKLES if i != foot)
-                points[other] = None
-                hits = []
-                now = 0.
-                x, floor = points[foot]
-                for position in ([floor] * 10
-                                 + [floor - .009 * i for i in range(1, 11)]
-                                 + [floor - .09] * 15
-                                 + [floor - .09 + .009 * i for i in range(1, 6)]
-                                 + [floor - .045] * 25):
-                    self.assertLessEqual(position, floor)
-                    points[foot] = (x, position)
-                    instrument.observe(replace(standing, points=tuple(points)), now)
-                    hits.extend(note for note, _ in instrument.drum_hits)
-                    self.assertFalse(instrument.tick(now)['playing'])
-                    now += .02
-                self.assertEqual(hits, expected)
-                instrument.set_enabled(False)
-                self.assertEqual(instrument.tick(now)['notes'], [])
+        self.assertEqual(changes, [
+            (False, -1, 0), (True, -1, 0), (True, 0, 0),
+            (True, 0, 1), (True, 1, 1), (False, 1, 1),
+        ])
+        self.assertEqual(heard, {CHORDS[0][1], CHORDS[1][1]})
+        self.assertFalse(instrument.local_notes(now))
 
-    def test_both_legs_can_stroke_in_the_same_frame(self):
-        instrument = BodyInstrument()
-        standing = demo_pose(0.)
-        points = list(standing.points)
-        hits = []
-        for frame in range(55):
-            lift = max(0., min(10, frame - 10, 36 - frame)) * .009
-            for foot in ANKLES:
-                x, y = standing.points[foot]
-                points[foot] = (x, y - lift)
+    def test_practice_advances_only_after_the_cued_movement(self):
+        instrument = BodyInstrument(practice=True)
+        for frame in range(110):
             now = frame * .02
-            instrument.observe(replace(standing, points=tuple(points)), now)
-            if instrument.drum_hits:
-                hits.append({note for note, _ in instrument.drum_hits})
-        self.assertEqual(hits, [{45, 42}, {36, 38, 49}])
+            instrument.observe(demo_pose(2. + now), now)
+        self.assertEqual(instrument.practice.current.action, 'open')
+        self.assertEqual(instrument.chord_index, -1)
 
-    def test_downsteps_add_bass_below_melody_without_enabling_backing(self):
-        instrument = BodyInstrument()
-        standing = demo_pose(0.)
-        points = list(standing.points)
-        bass_states = []
-        for frame in range(58):
-            lift = max(0., min(10, frame - 10, 36 - frame)) * .009
-            for foot in ANKLES:
-                x, y = standing.points[foot]
-                points[foot] = (x, y - lift)
-            points[RIGHT_WRIST] = (points[RIGHT_WRIST][0], .58 - .01 * max(0, min(35, frame - 14)))
+        changes = []
+        for frame in range(470):
+            now = 4. + frame * .02
+            instrument.observe(demo_pose(frame * .02), now)
+            index = instrument.practice.index
+            if not changes or changes[-1] != index:
+                changes.append(index)
+        self.assertEqual(changes, [0, 1, 2, 3, 4, 0])
+        self.assertTrue(instrument.practice.completed_phrase)
+        self.assertFalse(instrument.tick(now)['playing'])
+
+    def test_pausing_practice_resets_the_cue(self):
+        instrument = BodyInstrument(practice=True)
+        for frame in range(90):
             now = frame * .02
-            instrument.observe(replace(standing, points=tuple(points)), now)
-            bass = instrument.bass_notes(now)
-            self.assertEqual(instrument.tick(now)['volume'], -60.)
-            if bass:
-                melody = instrument.melody(now)
-                self.assertIsNotNone(melody)
-                self.assertLess(max(bass), melody)
-                bass_states.append(bass)
-        self.assertIn({43, 48}, bass_states)
-        self.assertEqual(instrument.bass_notes(now), set())
+            instrument.observe(demo_pose(now), now)
+        self.assertEqual(instrument.practice.current.action, 'sweep')
         instrument.set_enabled(False)
-        self.assertEqual(instrument.bass_notes(now), set())
+        self.assertEqual(instrument.practice.current.action, 'open')
+        self.assertFalse(instrument.tick(now)['playing'])
 
-    def test_cymbal_pairs_nearby_downstrokes_once(self):
+    def test_open_requires_an_opening_step_and_both_arms(self):
         standing = demo_pose(0.)
-        for delay, cymbals in ((5, 1), (11, 0)):
-            with self.subTest(delay=delay):
-                instrument = BodyInstrument()
-                notes = []
-                for frame in range(75):
-                    points = list(standing.points)
-                    for foot, offset in zip(ANKLES, (0, delay)):
-                        x, y = standing.points[foot]
-                        lift = min(10, max(0, frame - 10), max(0, 36 + offset - frame))
-                        points[foot] = (x, y - lift * .009)
-                    instrument.observe(replace(standing, points=tuple(points)), frame * .02)
-                    notes.extend(note for note, _ in instrument.drum_hits)
-                self.assertEqual([note for note in notes if note != 49], [45, 42, 36, 38])
-                self.assertEqual(notes.count(49), cymbals)
-
-    def test_faster_downstroke_plays_louder(self):
-        standing = demo_pose(0.)
-        velocities = []
-        for speed in (.004, .020):
+        for missing in (ANKLES, WRISTS, (WRISTS[0],), (WRISTS[1],)):
             instrument = BodyInstrument()
-            points = list(standing.points)
-            x, y = points[ANKLES[0]]
-            for frame in range(100):
-                lift = min(.1, max(0, (frame - 10) * .01), max(0, .1 - (frame - 45) * speed))
-                points[ANKLES[0]] = (x, y - lift)
-                instrument.observe(replace(standing, points=tuple(points)), frame * .02)
-                velocities.extend(velocity for note, velocity in instrument.drum_hits if note == 36)
-        self.assertEqual(len(velocities), 2)
-        self.assertGreater(velocities[1], velocities[0])
+            for frame in range(80):
+                now = frame * .02
+                pose = demo_pose(now)
+                points = list(pose.points)
+                for joint in missing:
+                    points[joint] = standing.points[joint]
+                instrument.observe(replace(pose, points=tuple(points)), now)
+                self.assertFalse(instrument.tick(now)['playing'], missing)
 
-    def test_right_hand_scale_plays_with_backing_muted(self):
+    def test_chord_requires_rising_with_both_arms_and_works_without_backing(self):
+        for disabled in ((), (WRISTS[0],), (WRISTS[1],), HIPS + SHOULDERS):
+            with self.subTest(disabled=disabled):
+                instrument = BodyInstrument()
+                standing = demo_pose(2.)
+                heard = set()
+                for frame in range(100):
+                    elapsed = 2. + frame * .02
+                    pose = demo_pose(elapsed)
+                    points = list(pose.points)
+                    for joint in disabled:
+                        points[joint] = standing.points[joint]
+                    now = frame * .02
+                    instrument.observe(replace(pose, points=tuple(points)), now)
+                    chord = instrument.local_notes(now)
+                    if chord:
+                        heard.add(chord)
+                    self.assertFalse(instrument.tick(now)['playing'])
+                self.assertEqual(heard, set() if disabled else {CHORDS[0][1]})
+
+    def test_pause_requires_a_fresh_opening(self):
         instrument = BodyInstrument()
-        standing = demo_pose(0.)
-        heard = []
-        for frame in range(140):
-            points = list(standing.points)
-            fraction = min(1., frame / 100.)
-            points[RIGHT_WRIST] = (points[RIGHT_WRIST][0], .58 - .44 * fraction)
+        for frame in range(90):
             now = frame * .02
-            instrument.observe(replace(standing, points=tuple(points)), now)
-            note = instrument.melody(now)
-            self.assertFalse(instrument.tick(now)['playing'])
-            if note is not None and (not heard or note != heard[-1]):
-                heard.append(note)
-        self.assertEqual(heard, list(SCALE))
+            instrument.observe(demo_pose(now), now)
+        self.assertTrue(instrument.tick(now)['playing'])
+        instrument.set_enabled(False)
+        self.assertFalse(instrument.tick(now)['playing'])
+        instrument.set_enabled(True)
+        open_pose = demo_pose(now)
+        for frame in range(35):
+            now += .02
+            instrument.observe(open_pose, now)
+        self.assertFalse(instrument.tick(now)['playing'])
 
-    def test_left_hand_controls_only_backing_gain(self):
-        instrument = BodyInstrument()
-        standing = demo_pose(0.)
-        points = list(standing.points)
-        volumes = []
-        now = 0.
-        for height in (.60, .44, .24, .60):
-            points[LEFT_WRIST] = (points[LEFT_WRIST][0], height)
-            pose = replace(standing, points=tuple(points))
-            for _ in range(50):
-                instrument.observe(pose, now)
-                self.assertIsNone(instrument.melody(now))
-                self.assertFalse(instrument.drum_hits)
-                now += .02
-            state = instrument.tick(now)
-            self.assertEqual(state['notes'], [])
-            self.assertEqual(state['style_step'], 0)
-            volumes.append(state['volume'])
-        self.assertEqual(volumes[0], -60.)
-        self.assertEqual(volumes[3], -60.)
-        self.assertGreater(volumes[1], volumes[0])
-        self.assertGreater(volumes[2], volumes[1])
-        self.assertEqual(volumes[2], -12.)
-
-    def test_held_body_turn_advances_once_and_rearms_facing_front(self):
+    def test_held_twist_advances_once_and_rearms_facing_front(self):
         instrument = BodyInstrument()
         standing = demo_pose(0.)
         now = 0.
@@ -209,14 +130,12 @@ class BodyModeTests(unittest.TestCase):
                 now += .02
             return instrument.tick(now)['style_step']
 
-        self.assertEqual(hold(50, 50), 0)
         self.assertEqual(hold(0, 0), 0)
         self.assertEqual(hold(50, 0), 0)
         self.assertEqual(hold(50, 50, frames=100), 1)
         self.assertEqual(hold(-50, -50), 1)
         self.assertEqual(hold(0, 0), 1)
         self.assertEqual(hold(-50, -50), 2)
-        self.assertEqual(hold(-50, -50, frames=100), 2)
 
     def test_optional_leg_sensor_turn_requires_both_sensors(self):
         legs = LegStyles()

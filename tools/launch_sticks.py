@@ -222,6 +222,7 @@ def camera_model(cache, body):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true')
+    parser.add_argument('--practice', action='store_true', help='Show a guided full-body practice phrase')
     parser.add_argument('--camera', action='store_true', help='Track full-body dancing with the webcam')
     parser.add_argument('--hands', action='store_true', help='Use the saved camera hand instrument instead of body mode')
     parser.add_argument('--no-legs', action='store_true', help='Run body mode without 01 leg-stick Bluetooth')
@@ -232,6 +233,8 @@ def main():
         parser.error('--camera-index must be nonnegative')
     if not args.camera and (args.camera_index != 0 or args.hands or args.no_legs):
         parser.error('--camera-index, --hands and --no-legs require --camera')
+    if args.practice and (not args.camera or args.hands):
+        parser.error('--practice requires full-body camera mode')
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SetupError('Run this command on the Apple Silicon Mac with MRT2 installed, using native ARM Python (not Rosetta).')
     if int(platform.mac_ver()[0].split('.')[0]) < 14:
@@ -261,6 +264,8 @@ def main():
         extra.append('--body')
     if args.no_legs:
         extra.append('--no-legs')
+    if args.practice:
+        extra.append('--practice')
     if args.camera:
         python = camera_python()
         if not args.demo:

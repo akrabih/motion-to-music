@@ -60,10 +60,11 @@ class Gesture:
 
 
 class Lane:
-    """Quantize a hand position with a margin around each boundary."""
+    """Quantize a position with a margin around each boundary."""
 
-    def __init__(self, count):
+    def __init__(self, count, dwell=.055):
         self.count = count
+        self.dwell = dwell
         self.index = None
         self.candidate = None
 
@@ -76,7 +77,7 @@ class Lane:
             self.candidate = None
         elif self.candidate is None or self.candidate[0] != target:
             self.candidate = (target, now)
-        elif now - self.candidate[1] >= .055:
+        elif now - self.candidate[1] >= self.dwell:
             self.index = target
             self.candidate = None
 
