@@ -94,7 +94,7 @@ class SetupTests(unittest.TestCase):
             app, model, resources = root / 'Jam.app', root / 'mrt2.mlxfn', root / 'resources'
             pose_model = root / 'pose.task'
             common = [str(python), '-m', 'motion_music.camera.jam', '--app', str(app),
-                      '--model', str(model), '--resources', str(resources), '--no-legs']
+                      '--model', str(model), '--resources', str(resources)]
             with (
                 patch.object(setup.platform, 'system', return_value='Darwin'),
                 patch.object(setup.platform, 'machine', return_value='arm64'),
@@ -109,12 +109,12 @@ class SetupTests(unittest.TestCase):
                 patch.object(setup.subprocess, 'run') as run,
             ):
                 run.return_value.returncode = 0
-                with patch.object(sys, 'argv', ['launch_camera.py', '--demo', '--practice', '--no-legs']):
+                with patch.object(sys, 'argv', ['launch_camera.py', '--demo', '--practice']):
                     self.assertEqual(setup.main(), 0)
                 run.assert_called_with(common + ['--practice', '--demo'], cwd=setup.ROOT)
                 download.assert_not_called()
 
-                with patch.object(sys, 'argv', ['launch_camera.py', '--camera-index', '1', '--no-legs']):
+                with patch.object(sys, 'argv', ['launch_camera.py', '--camera-index', '1']):
                     self.assertEqual(setup.main(), 0)
                 run.assert_called_with(common + ['--tracking-model', str(pose_model), '--camera-index', '1'],
                                        cwd=setup.ROOT)

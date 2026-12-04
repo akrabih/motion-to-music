@@ -42,7 +42,7 @@ def torso_yaw(points, pair):
 
 class BodyTurn:
     def __init__(self):
-        self.available = self.armed = False
+        self.armed = False
         self.front_since = self.turn_since = None
         self.direction = 0
 
@@ -50,7 +50,6 @@ class BodyTurn:
         if not all(i in world for i in SHOULDERS + HIPS):
             self.__init__()
             return False
-        self.available = True
         shoulders = torso_yaw(world, SHOULDERS)
         hips = torso_yaw(world, HIPS)
         if not self.armed:

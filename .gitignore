@@ -3,10 +3,4 @@
 __pycache__/
 *.pyc
 .DS_Store
-.sticks.lock
-.four-watch-venv/
-.motion-music.json
-.four-watch.json
-.four-watch.lock
-.sticks.json
-recordings/
+.camera.lock

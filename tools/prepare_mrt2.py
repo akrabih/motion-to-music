@@ -65,10 +65,10 @@ message(STATUS "Fetching tensorflow-lite... (this may take a long time due to re
 
 def prepare_jam(source):
     jam = source / 'examples/jam'
-    for name in ('MotionWatchBridge.h', 'MotionWatchBridge.mm'):
+    for name in ('MotionJamBridge.h', 'MotionJamBridge.mm'):
         shutil.copyfile(ROOT / 'native' / name, jam / name)
     cmake = jam / 'CMakeLists.txt'
-    patch(cmake, '    JamAppController.mm\n', '    JamAppController.mm\n    MotionWatchBridge.mm\n')
+    patch(cmake, '    JamAppController.mm\n', '    JamAppController.mm\n    MotionJamBridge.mm\n')
     for relative in ('CMakeLists.txt', 'JamInfo.plist.in'):
         p = jam / relative
         p.write_text(p.read_text().replace('com.google.mrt2.jam', 'org.motiontomusic.jam')
@@ -78,7 +78,7 @@ def prepare_jam(source):
     app = jam / 'JamApp.mm'
     # Continuous motion has no held MIDI notes. Solo's note gate would mute it.
     patch(app, '    _soloMode.store(savedSoloMode);',
-          '    _soloMode.store(NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"] ? NO : savedSoloMode);')
+          '    _soloMode.store(NSProcessInfo.processInfo.environment[@"MOTION_JAM_TOKEN"] ? NO : savedSoloMode);')
     patch(app, '        shared->pushAudioSamples(outL, outR, frameCount);', '''        float peak = 0.0f;
         for (AVAudioFrameCount i = 0; i < frameCount; ++i)
             peak = std::max(peak, std::max(std::abs(outL[i]), std::abs(outR[i])));
@@ -89,23 +89,23 @@ def prepare_jam(source):
     // under this app's own bundle ID.
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
     [defaults registerDefaults:[defaults persistentDomainForName:@"com.google.mrt2.jam"] ?: @{}];
-    NSString *customResources = NSProcessInfo.processInfo.environment[@"MOTION_WATCH_RESOURCES"] ?: [defaults stringForKey:@"MagentaRT_CustomResourcesPath"];
+    NSString *customResources = NSProcessInfo.processInfo.environment[@"MOTION_JAM_RESOURCES"] ?: [defaults stringForKey:@"MagentaRT_CustomResourcesPath"];
     if (customResources) [defaults setObject:customResources forKey:@"MagentaRT_CustomResourcesPath"];''')
     patch(app, '- (void)autoLoadModel {\n    NSString* modelPath = [[NSUserDefaults standardUserDefaults] stringForKey:@"Jam_ModelPath"];',
-          '- (void)autoLoadModel {\n    NSString* modelPath = NSProcessInfo.processInfo.environment[@"MOTION_WATCH_MODEL"] ?: [[NSUserDefaults standardUserDefaults] stringForKey:@"Jam_ModelPath"];')
-    patch(app, '- (void)setupMIDI {', '- (void)setupMIDI {\n    if (NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"]) return;')
-    patch(app, '- (void)menuTogglePlayStop:(id)sender {', '- (void)menuTogglePlayStop:(id)sender {\n    if (NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"]) { [_controller toggleMotionPlaying]; return; }')
+          '- (void)autoLoadModel {\n    NSString* modelPath = NSProcessInfo.processInfo.environment[@"MOTION_JAM_MODEL"] ?: [[NSUserDefaults standardUserDefaults] stringForKey:@"Jam_ModelPath"];')
+    patch(app, '- (void)setupMIDI {', '- (void)setupMIDI {\n    if (NSProcessInfo.processInfo.environment[@"MOTION_JAM_TOKEN"]) return;')
+    patch(app, '- (void)menuTogglePlayStop:(id)sender {', '- (void)menuTogglePlayStop:(id)sender {\n    if (NSProcessInfo.processInfo.environment[@"MOTION_JAM_TOKEN"]) { [_controller toggleMotionPlaying]; return; }')
     patch(app, '- (void)applicationWillTerminate:(NSNotification*)notification {',
           '- (void)applicationWillTerminate:(NSNotification*)notification {\n    [_controller stopMotionBridge];')
     controller = jam / 'JamAppController.mm'
     patch(controller, '            BOOL solo = valueVal.boolValue;',
-          '            BOOL solo = NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"] ? NO : valueVal.boolValue;')
-    patch(controller, '#import "JamAppController.h"', '#import "JamAppController.h"\n#import "MotionWatchBridge.h"')
-    patch(controller, '    BOOL _isPlaying;\n', '    BOOL _isPlaying;\n    MotionWatchBridge* _motionBridge;\n    BOOL _motionUIReady;\n    BOOL _motionPromptsReady;\n')
-    patch(controller, '        if (isDevServerRunning()) {', '        if (!NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"] && isDevServerRunning()) {')
-    patch(controller, '    if (_metricsTimer) [_metricsTimer invalidate];', '''    if (!_motionBridge && NSProcessInfo.processInfo.environment[@"MOTION_WATCH_TOKEN"]) {
+          '            BOOL solo = NSProcessInfo.processInfo.environment[@"MOTION_JAM_TOKEN"] ? NO : valueVal.boolValue;')
+    patch(controller, '#import "JamAppController.h"', '#import "JamAppController.h"\n#import "MotionJamBridge.h"')
+    patch(controller, '    BOOL _isPlaying;\n', '    BOOL _isPlaying;\n    MotionJamBridge* _motionBridge;\n    BOOL _motionUIReady;\n    BOOL _motionPromptsReady;\n')
+    patch(controller, '        if (isDevServerRunning()) {', '        if (!NSProcessInfo.processInfo.environment[@"MOTION_JAM_TOKEN"] && isDevServerRunning()) {')
+    patch(controller, '    if (_metricsTimer) [_metricsTimer invalidate];', '''    if (!_motionBridge && NSProcessInfo.processInfo.environment[@"MOTION_JAM_TOKEN"]) {
         __weak JamAppController* weakSelf = self;
-        _motionBridge = [[MotionWatchBridge alloc] initWithEngine:self.engine ready:^BOOL {
+        _motionBridge = [[MotionJamBridge alloc] initWithEngine:self.engine ready:^BOOL {
             JamAppController* owner = weakSelf;
             return owner && owner->_motionUIReady && owner->_motionPromptsReady;
         } controls:^NSDictionary* {

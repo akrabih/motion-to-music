@@ -147,7 +147,7 @@ def build(cache, python):
                     and (app / 'Contents/Resources/jam_ui/index.html').is_file())
         except (OSError, ValueError, KeyError):
             return False
-    inputs = [ROOT / 'tools/prepare_mrt2.py', ROOT / 'native/MotionWatchBridge.h', ROOT / 'native/MotionWatchBridge.mm']
+    inputs = [ROOT / 'tools/prepare_mrt2.py', ROOT / 'native/MotionJamBridge.h', ROOT / 'native/MotionJamBridge.mm']
     fingerprint = hashlib.sha256(
         UPSTREAM_SHA.encode() + macos_sdk.encode() + b''.join(p.read_bytes() for p in inputs)
     ).hexdigest()
@@ -193,7 +193,7 @@ def camera_python():
     fingerprint = hashlib.sha256(requirements.read_bytes()).hexdigest()
     if not stamp.is_file() or stamp.read_text() != fingerprint:
         run([python, '-m', 'pip', 'install', '-r', requirements])
-        run([python, '-c', 'import bleak, cmake, cv2, mediapipe, pygame, sounddevice'])
+        run([python, '-c', 'import cmake, cv2, mediapipe, pygame, sounddevice'])
         stamp.write_text(fingerprint)
     return python
 
@@ -218,7 +218,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--practice', action='store_true', help='Show a guided full-body practice phrase')
-    parser.add_argument('--no-legs', action='store_true', help='Run body mode without 01 leg-stick Bluetooth')
     parser.add_argument('--camera-index', type=int, default=0, help='Select the camera in camera mode')
     parser.add_argument('--check', action='store_true', help='check prerequisites without building or connecting')
     args = parser.parse_args()
@@ -249,8 +248,6 @@ def main():
     python = camera_python()
     app = build(cache, python)
     cmd = [python, '-m', 'motion_music.camera.jam', '--app', app, '--model', model, '--resources', resources]
-    if args.no_legs:
-        cmd.append('--no-legs')
     if args.practice:
         cmd.append('--practice')
     if args.demo:

@@ -14,10 +14,9 @@ from motion_music.camera.vision import Webcam
 from motion_music.camera.body import BodyInstrument, POSE_TIMEOUT, demo_pose
 from motion_music.camera.body_view import draw_body
 from motion_music.camera.flow import FlowInstrument, flow_demo_pose
-from motion_music.camera.leg_styles import LegReceiver, LegStyles
-from motion_music.sticks.bridge import Bridge
+from motion_music.jam_bridge import Bridge
 
-LOCK = Path(__file__).resolve().parents[2] / '.sticks.lock'
+LOCK = Path(__file__).resolve().parents[2] / '.camera.lock'
 
 
 @contextmanager
@@ -29,8 +28,8 @@ def native_jam(app, model, resources):
     log_path = app.parent / 'camera-app.log'
     try:
         info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-        env = dict(os.environ, MOTION_WATCH_PORT=str(port), MOTION_WATCH_TOKEN=bridge.token,
-                   MOTION_WATCH_MODEL=str(model), MOTION_WATCH_RESOURCES=str(resources))
+        env = dict(os.environ, MOTION_JAM_PORT=str(port), MOTION_JAM_TOKEN=bridge.token,
+                   MOTION_JAM_MODEL=str(model), MOTION_JAM_RESOURCES=str(resources))
         with log_path.open('w') as log:
             process = subprocess.Popen([str(app / 'Contents/MacOS' / info['CFBundleExecutable'])],
                                        env=env, stdout=log, stderr=log)
@@ -59,8 +58,6 @@ def run(args):
 
     flow = not args.practice
     instrument = FlowInstrument() if flow else BodyInstrument(practice=True)
-    legs = None if args.no_legs else LegStyles()
-    receiver = None
     pygame.display.init()
     screen = pygame.display.set_mode((1050, 650))
     pygame.display.set_caption('')
@@ -87,8 +84,6 @@ def run(args):
         with native_jam(args.app, args.model, args.resources) as (bridge, process, log_path):
             if not args.demo:
                 webcam = Webcam(args.camera_index, args.tracking_model)
-                if legs is not None:
-                    receiver = LegReceiver()
             deadline = time.monotonic() + 180.
             ready_since = None
             last_ready = False
@@ -104,11 +99,6 @@ def run(args):
                     if event.key == pygame.K_SPACE:
                         instrument.set_enabled(not instrument.enabled)
                         request_seq += 1
-                    elif event.key == pygame.K_w and legs is not None and not args.demo:
-                        if receiver is not None:
-                            receiver.close()
-                        legs = LegStyles()
-                        receiver = LegReceiver()
                     elif event.key in (pygame.K_COMMA, pygame.K_PERIOD):
                         instrument.style_step += 1 if event.key == pygame.K_PERIOD else -1
                 if process.poll() is not None:
@@ -146,12 +136,6 @@ def run(args):
                 if ready and frame_time != last_frame_time and frame_time is not None and now - frame_time <= POSE_TIMEOUT:
                     instrument.observe(observations, frame_time)
                     last_frame_time = frame_time
-                if legs is not None:
-                    if receiver is not None:
-                        receiver.drain(legs, instrument.enabled and ready)
-                    leg_turn = legs.tick(now, instrument.enabled and ready)
-                    if leg_turn and not (instrument.tracked(now) and instrument.turn.available):
-                        instrument.advance_style(now)
                 state = instrument.tick(now)
                 notes = set(instrument.local_notes(now)) if ready else set()
                 if flow and notes:
@@ -182,8 +166,6 @@ def run(args):
                           fonts=fonts, paused=not instrument.enabled)
                 clock.tick(50)
     finally:
-        if receiver is not None:
-            receiver.close()
         if webcam:
             webcam.close()
         if synth is not None:
@@ -197,8 +179,6 @@ def main():
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--resources', type=Path, required=True)
     parser.add_argument('--tracking-model', type=Path)
-    parser.add_argument('--no-legs', action='store_true', help='Skip 01 leg-stick Bluetooth')
-
     parser.add_argument('--camera-index', type=int, default=0)
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--practice', action='store_true', help='Show a guided full-body practice phrase')

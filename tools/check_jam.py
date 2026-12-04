@@ -1,4 +1,4 @@
-"""Native Jam smoke test with explicit simulated controls, without Bluetooth."""
+"""Native Jam smoke test with simulated full-body choreography."""
 import os
 from pathlib import Path
 import plistlib
@@ -12,7 +12,7 @@ from prepare_mrt2 import ROOT, UPSTREAM_SHA
 
 sys.path.insert(0, str(ROOT))
 from motion_music.camera.flow import FlowInstrument, flow_demo_pose
-from motion_music.sticks.bridge import Bridge
+from motion_music.jam_bridge import Bridge
 
 
 def main():
@@ -24,8 +24,8 @@ def main():
         reserve.bind(('127.0.0.1', 0))
         port = reserve.getsockname()[1]
     bridge = Bridge(port)
-    env = dict(os.environ, MOTION_WATCH_PORT=str(port), MOTION_WATCH_TOKEN=bridge.token,
-               MOTION_WATCH_MODEL=str(model), MOTION_WATCH_RESOURCES=str(resources))
+    env = dict(os.environ, MOTION_JAM_PORT=str(port), MOTION_JAM_TOKEN=bridge.token,
+               MOTION_JAM_MODEL=str(model), MOTION_JAM_RESOURCES=str(resources))
     state = dict(notes=[], volume=-12, volume_active=False, guidance=2.5,
                  guidance_active=False, style_step=0, playing=False)
     log = (folder / 'jam-check.log').open('w')
@@ -45,7 +45,7 @@ def main():
         raise RuntimeError('Jam check timed out; last response: {}'.format(bridge.ack))
 
     try:
-        print('Testing real native Jam using simulated controls (Bluetooth is not exercised).', flush=True)
+        print('Testing native Jam with simulated choreography.', flush=True)
         initial = until(lambda ack: bool(ack.get('prompt')), timeout=180)
         if initial.get('solo_mode') is not False:
             raise RuntimeError('Continuous dance must start outside Solo mode')

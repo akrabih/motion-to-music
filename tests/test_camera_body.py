@@ -3,10 +3,8 @@ from dataclasses import replace
 import math
 import unittest
 
-from motion_music.imu import MotionPacket
 from motion_music.camera.body import ANKLES, HIPS, SHOULDERS, WRISTS, BodyInstrument, Pose, demo_pose
 from motion_music.camera.controls import CHORDS
-from motion_music.camera.leg_styles import LegStyles, demo_legs
 
 
 class BodyModeTests(unittest.TestCase):
@@ -136,21 +134,3 @@ class BodyModeTests(unittest.TestCase):
         self.assertEqual(hold(-50, -50), 1)
         self.assertEqual(hold(0, 0), 1)
         self.assertEqual(hold(-50, -50), 2)
-
-    def test_optional_leg_sensor_turn_requires_both_sensors(self):
-        legs = LegStyles()
-        changes = 0
-        for frame in range(220):
-            now = frame * .02
-            demo_legs(legs, now, now, True)
-            changes += legs.tick(now, True)
-        self.assertEqual(changes, 1)
-
-        legs = LegStyles()
-        changes = 0
-        for frame in range(115):
-            now = frame * .02
-            yaw = 125. if now >= 1.5 else 0.
-            legs.feed('SL', MotionPacket(0., 0., 1., 0., 0., yaw, frame * 20, 2, 0, 0, 75), now, True)
-            changes += legs.tick(now, True)
-        self.assertEqual(changes, 0)

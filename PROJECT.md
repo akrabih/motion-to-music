@@ -15,23 +15,32 @@ flowchart LR
     E --> G
 ```
 
-OpenCV captures the camera feed. MediaPipe Pose Landmarker extracts one dancer's image and world landmarks on-device. The camera worker shares the latest frame with the performance loop. The controller uses timestamps, visibility checks, and body-relative measurements to smooth its control signals and discard stale poses. Camera capture, pose inference, and audio rendering have separate execution paths.
+OpenCV captures the camera feed. MediaPipe Pose Landmarker extracts image and world landmarks for one dancer on-device. The camera worker shares the latest frame with the performance loop. Visibility checks drop occluded landmarks, and the controller expires poses after 220 ms. Scaling joint motion by torso length makes the controls less sensitive to the dancer's distance from the camera.
 
-The controller combines movement from the arms, torso, and legs. Body shape shifts melody and harmony through stable bands, while movement intensity and abruptness affect level and tone. The footfall detector follows the rise and landing of each foot, scores the accent, and uses stance width to choose a bass register. A brief ring in the preview shows which foot triggered the note. Style turns rearm after the dancer faces forward. An optional pair of leg IMUs supplies a fallback when pose-based turn tracking is unavailable.
+## Motion mapping
 
-The local synthesizer plays note changes and bass attacks. The performance loop sends note guidance, volume, and preset changes to an Objective-C++ bridge in Magenta Jam over localhost UDP. The local synth ties bass attacks to the dancer's step timing while the generated backing follows the musical guidance.
+| Input | Implementation |
+| --- | --- |
+| Motion intensity and abruptness | The controller combines normalized joint velocities across the arms, torso, and legs. Smoothed speed drives level, and changes in velocity affect local tone and Magenta's generation parameters. |
+| Body shape | Wrist and ankle spread relative to the torso is smoothed and mapped to discrete melody and harmony bands. A boundary margin and dwell time reduce rapid switching. |
+| Footfalls | Ankle, heel, and toe landmarks track a lift and landing. Nearby detections form one bass accent. Stance width chooses the bass register, and descent speed sets the note velocity. The preview marks the landing with a ring. |
+| Style turns | Shoulder and hip angles from MediaPipe's world landmarks must turn together. The gesture rearms after the dancer faces forward again. |
+| Guided practice | Opening starts the backing, rising and sweeping advances the chord, twisting changes style, and gathering stops the backing. The next cue appears when the current move is detected. |
+
+The local synthesizer plays melody notes and bass attacks. The performance loop sends note guidance, volume, and preset changes to a native Objective-C++ bridge in Magenta Jam over localhost UDP. The bridge acknowledges control snapshots and releases held notes if the control stream stops. The local synth ties bass attacks to the dancer's step timing while the generated backing follows the musical guidance.
 
 ## Implementation and verification
 
 | Location | Responsibility |
 | --- | --- |
-| `motion_music/camera/` | Pose capture, continuous dance mapping, guided practice, and preview feedback |
-| `motion_music/synth.py` | Local audio rendering |
-| `motion_music/sticks/` and `motion_music/imu.py` | Jam transport, leg motion processing, and optional BLE input |
-| `native/` and `tools/` | Native Jam integration, build setup, and smoke checks |
-| `tests/` | Simulated motion, receiver fixtures, transport, setup, and rendered audio |
+| [`vision.py`](motion_music/camera/vision.py) | Webcam capture and MediaPipe inference |
+| [`flow.py`](motion_music/camera/flow.py) and [`body.py`](motion_music/camera/body.py) | Continuous dance mapping, footfall detection, and guided gesture recognition |
+| [`jam.py`](motion_music/camera/jam.py) and [`body_view.py`](motion_music/camera/body_view.py) | Performance loop, keyboard controls, preview, and cue rendering |
+| [`synth.py`](motion_music/synth.py) | Local audio rendering |
+| [`jam_bridge.py`](motion_music/jam_bridge.py) and [`MotionJamBridge.mm`](native/MotionJamBridge.mm) | Control snapshots between the Python app and native Magenta Jam |
+| [`tools/`](tools/) and [`tests/`](tests/) | Build setup, native smoke check, and automated tests |
 
-The automated suite checks footfall timing and feedback, independent contributions from body regions, style changes, gesture rearming, and release on pause or tracking loss. Guided practice and the optional leg path are exercised with simulated inputs. The native smoke check runs on an Apple Silicon Mac with the model assets installed.
+The automated suite uses simulated poses to check footfall timing and feedback, contributions from different body regions, guided practice, style changes, gesture rearming, and release on pause or tracking loss. It also tests the launcher, loopback transport, and local audio samples. The native smoke check runs on an Apple Silicon Mac with the model assets installed.
 
 The webcam instrument is designed for a single dancer in frame. Occluded feet and incomplete poses can reduce footfall detection. The mappings use heuristics tuned for the performance prototype. End-to-end motion-to-audio latency has yet to be measured.
 

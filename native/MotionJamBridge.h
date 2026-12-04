@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 #include <magentart/realtime_runner.h>
 
-@interface MotionWatchBridge : NSObject
+@interface MotionJamBridge : NSObject
 - (instancetype)initWithEngine:(magentart::core::RealtimeRunner*)engine
                          ready:(BOOL (^)(void))ready
                       controls:(NSDictionary* (^)(void))controls
