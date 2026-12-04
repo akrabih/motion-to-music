@@ -2,6 +2,8 @@
 
 Motion to Music turns full-body dance into a live musical performance. A webcam tracks one dancer, footfalls play bass notes and light up the preview, and the dancer's motion guides a backing track generated locally by Magenta RealTime 2.
 
+**[Watch the project demo](media/motion-to-music-demo.mp4)** (1 min 18 sec, MP4)
+
 | Movement | Musical response |
 | --- | --- |
 | Move more or settle into stillness | Raise the intensity of the music or let it fade |
