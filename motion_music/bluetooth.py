@@ -5,7 +5,7 @@ import threading
 
 from bleak import BleakScanner
 
-from helo import receive
+from motion_music.imu import receive
 
 
 def select_devices(found, names):

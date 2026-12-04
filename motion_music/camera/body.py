@@ -3,7 +3,7 @@ from collections import deque
 from dataclasses import dataclass
 import math
 
-from motion_music.camera.instrument import CHORDS
+from motion_music.camera.controls import CHORDS
 from motion_music.camera.practice import PracticeGuide
 from motion_music.motion import clamp
 

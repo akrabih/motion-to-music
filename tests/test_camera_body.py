@@ -3,9 +3,9 @@ from dataclasses import replace
 import math
 import unittest
 
-from helo import MotionPacket
+from motion_music.imu import MotionPacket
 from motion_music.camera.body import ANKLES, HIPS, SHOULDERS, WRISTS, BodyInstrument, Pose, demo_pose
-from motion_music.camera.instrument import CHORDS
+from motion_music.camera.controls import CHORDS
 from motion_music.camera.leg_styles import LegStyles, demo_legs
 
 

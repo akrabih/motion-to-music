@@ -1,13 +1,5 @@
-# Third-party sources
+# Third-party notices
 
-The two-stick launcher downloads and builds Google's
-[Magenta RealTime](https://github.com/magenta/magenta-realtime) at commit
-`694a545e4ba0b88bf1150137b129582166d3e07f` under its Apache License 2.0.
-The downloaded checkout retains its upstream copyright and license notices.
-`tools/prepare_mrt2.py` applies the documented local modifications to a separate
-Jam build. `native/MotionWatchBridge.*` supplies the local two-stick control
-adapter. The original upstream files are not vendored into this repository.
+The launcher builds an isolated local checkout of [Magenta RealTime](https://github.com/magenta/magenta-realtime/tree/694a545e4ba0b88bf1150137b129582166d3e07f) under Apache License 2.0. The checkout retains the upstream copyright and license notices. `tools/prepare_mrt2.py` applies the Jam integration patches, and `native/MotionWatchBridge.*` supplies the local control bridge. The upstream source is downloaded during setup.
 
-Model weights and dependencies retain their respective upstream licenses.
-No model weights are redistributed by motion-to-music. Existing BLE/Pygame
-Python dependencies retain their respective licenses.
+Live camera mode downloads the [MediaPipe Pose Landmarker Lite model](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker#models) for local inference. Magenta shared resources and model weights are obtained separately from the upstream project. Models and Python dependencies carry their respective upstream terms.

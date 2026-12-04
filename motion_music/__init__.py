@@ -1,1 +1,1 @@
-"""A motion-controlled instrument for the T-Watch 2020."""
+"""Motion to Music, a full-body dance instrument."""

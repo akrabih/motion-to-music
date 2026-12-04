@@ -3,9 +3,10 @@ import math
 import queue
 import time
 
-from helo import MotionPacket
+from motion_music.imu import MotionPacket
 from motion_music.sticks.legs import CoordinatedTurns, LegSensor
-from motion_music.sticks.styles import LEG_DEVICES
+
+LEG_DEVICES = {'SL': 'M5StickC-IMU-01-L', 'SR': 'M5StickC-IMU-01-R'}
 
 
 class LegStyles:

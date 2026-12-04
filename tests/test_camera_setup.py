@@ -1,5 +1,4 @@
 """Asset discovery covers custom paths, spaces, and incomplete model exports."""
-import importlib.util
 import os
 from pathlib import Path
 import sys
@@ -9,7 +8,7 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
-import launch_sticks as setup
+import launch_camera as setup
 
 
 class SetupTests(unittest.TestCase):
@@ -86,7 +85,40 @@ class SetupTests(unittest.TestCase):
             cache = Path(tmp)
             (cache / ('mrt2-' + setup.UPSTREAM_SHA[:12])).mkdir()
             with self.assertRaises(setup.SetupError):
-                setup.build(cache)
+                setup.build(cache, sys.executable)
+
+    def test_camera_launcher_uses_the_body_entry_point_in_demo_and_live_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            python = root / 'python'
+            app, model, resources = root / 'Jam.app', root / 'mrt2.mlxfn', root / 'resources'
+            pose_model = root / 'pose.task'
+            common = [str(python), '-m', 'motion_music.camera.jam', '--app', str(app),
+                      '--model', str(model), '--resources', str(resources), '--no-legs']
+            with (
+                patch.object(setup.platform, 'system', return_value='Darwin'),
+                patch.object(setup.platform, 'machine', return_value='arm64'),
+                patch.object(setup.platform, 'mac_ver', return_value=('14.0', (), 'arm64')),
+                patch.object(setup.Path, 'home', return_value=root),
+                patch.object(setup.shutil, 'which', return_value='/usr/bin/tool'),
+                patch.object(setup, 'find_assets', return_value=(model, resources)),
+                patch.object(setup, 'ensure_node'),
+                patch.object(setup, 'camera_python', return_value=python),
+                patch.object(setup, 'build', return_value=app),
+                patch.object(setup, 'camera_model', return_value=pose_model) as download,
+                patch.object(setup.subprocess, 'run') as run,
+            ):
+                run.return_value.returncode = 0
+                with patch.object(sys, 'argv', ['launch_camera.py', '--demo', '--practice', '--no-legs']):
+                    self.assertEqual(setup.main(), 0)
+                run.assert_called_with(common + ['--practice', '--demo'], cwd=setup.ROOT)
+                download.assert_not_called()
+
+                with patch.object(sys, 'argv', ['launch_camera.py', '--camera-index', '1', '--no-legs']):
+                    self.assertEqual(setup.main(), 0)
+                run.assert_called_with(common + ['--tracking-model', str(pose_model), '--camera-index', '1'],
+                                       cwd=setup.ROOT)
+                download.assert_called_once()
 
 
 if __name__ == '__main__':

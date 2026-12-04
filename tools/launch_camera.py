@@ -1,4 +1,4 @@
-"""Mac preflight and native Jam launch for sticks or camera input."""
+"""Check prerequisites and launch the full-body Motion to Music instrument."""
 import argparse
 import hashlib
 import os
@@ -7,7 +7,6 @@ import platform
 import plistlib
 import shutil
 import subprocess
-import sys
 import tempfile
 import urllib.request
 import venv
@@ -69,6 +68,7 @@ def find_assets(model_override=None, resources_override=None):
     # Mirror the engine's required tokenizer, encoders and decoder layout.
     if not list(resources.glob('musiccoca*/spm.model')) or not list(resources.glob('musiccoca*/text_encoder.tflite')) or not list(resources.glob('spectrostream/*.mlxfn')):
         raise SetupError('Shared MRT2 assets are missing in {}. Open the installed MRT2 app and finish its resource download, or set MOTION_RESOURCES to its resources folder.'.format(resources))
+    saved_jam = None
     if model_override:
         model = model_override.expanduser().resolve()
         candidates = list(model.glob('*.mlxfn')) if model.is_dir() else [model]
@@ -81,15 +81,14 @@ def find_assets(model_override=None, resources_override=None):
         for folder in search:
             candidates.extend(folder.glob('*/*.mlxfn'))
             candidates.extend(folder.glob('*.mlxfn'))
-        selected_jam = preference('Jam_ModelPath')
-        if selected_jam:
-            candidates.append(selected_jam)
+        saved_jam = preference('Jam_ModelPath')
+        if saved_jam:
+            candidates.append(saved_jam)
     candidates = sorted(set(p.resolve() for p in candidates if p.is_file() and p.suffix == '.mlxfn' and p.with_name(p.stem + '_state.safetensors').is_file()),
                         key=lambda p: ('small' not in str(p).lower(), 'mrt2' not in str(p).lower(), str(p)))
     if not candidates:
         raise SetupError('No exported MRT2 .mlxfn model was found. Set MOTION_MODEL to the model file or its folder.')
-    saved_jam = preference('Jam_ModelPath')
-    if not model_override and saved_jam and saved_jam.resolve() in candidates:
+    if saved_jam and saved_jam.resolve() in candidates:
         return saved_jam.resolve(), resources
     return candidates[0], resources
 
@@ -115,7 +114,7 @@ def install_ui_dependencies(source):
             run(['node', '-e', 'require(' + repr(package) + ')'], cwd=examples)
 
 
-def build(cache):
+def build(cache, python):
     source = cache / ('mrt2-' + UPSTREAM_SHA[:12])
     marker = source / '.motion-owned'
     if source.exists() and not marker.exists():
@@ -168,10 +167,10 @@ def build(cache):
     install_ui_dependencies(source)
     build_env = dict(os.environ)
     build_env.pop('MAGENTART_DEVELOPER_ID', None)
-    run([sys.executable, '-m', 'cmake', '-S', source, '-B', build_dir,
+    run([python, '-m', 'cmake', '-S', source, '-B', build_dir,
          '-U', 'ACCELERATE_LIBRARY', '-U', 'FOUNDATION_LIB', '-U', 'METAL_LIB', '-U', 'QUARTZ_LIB',
          '-DCMAKE_BUILD_TYPE=Release', '-DCODESIGN_IDENTITY=-', f'-DCMAKE_OSX_SYSROOT={macos_sdk}'], env=build_env)
-    run([sys.executable, '-m', 'cmake', '--build', build_dir, '--target', 'deploy_mrt2_jam', '-j', str(min(12, os.cpu_count() or 4))])
+    run([python, '-m', 'cmake', '--build', build_dir, '--target', 'deploy_mrt2_jam', '-j', str(min(12, os.cpu_count() or 4))])
     if not valid_bundle():
         raise SetupError('Native build did not produce {}'.format(app))
     run(['codesign', '--verify', '--deep', app])
@@ -179,9 +178,6 @@ def build(cache):
     return app
 
 
-HAND_MODEL_URL = ('https://storage.googleapis.com/mediapipe-models/hand_landmarker/'
-                  'hand_landmarker/float16/1/hand_landmarker.task')
-HAND_MODEL_SHA256 = 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1'
 POSE_MODEL_URL = ('https://storage.googleapis.com/mediapipe-models/pose_landmarker/'
                   'pose_landmarker_lite/float16/1/pose_landmarker_lite.task')
 POSE_MODEL_SHA256 = '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a'
@@ -197,23 +193,22 @@ def camera_python():
     fingerprint = hashlib.sha256(requirements.read_bytes()).hexdigest()
     if not stamp.is_file() or stamp.read_text() != fingerprint:
         run([python, '-m', 'pip', 'install', '-r', requirements])
-        run([python, '-c', 'import bleak, cv2, mediapipe, pygame'])
+        run([python, '-c', 'import bleak, cmake, cv2, mediapipe, pygame, sounddevice'])
         stamp.write_text(fingerprint)
     return python
 
 
-def camera_model(cache, body):
+def camera_model(cache):
     folder = cache / 'camera'
     folder.mkdir(exist_ok=True)
-    url, checksum = (POSE_MODEL_URL, POSE_MODEL_SHA256) if body else (HAND_MODEL_URL, HAND_MODEL_SHA256)
-    model = folder / url.rsplit('/', 1)[-1]
-    if not model.is_file() or hashlib.sha256(model.read_bytes()).hexdigest() != checksum:
+    model = folder / POSE_MODEL_URL.rsplit('/', 1)[-1]
+    if not model.is_file() or hashlib.sha256(model.read_bytes()).hexdigest() != POSE_MODEL_SHA256:
         print('Downloading the MediaPipe tracking model for local inference.', flush=True)
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             download = Path(tmp) / model.name
-            with urllib.request.urlopen(url, timeout=45) as response, download.open('wb') as target:
+            with urllib.request.urlopen(POSE_MODEL_URL, timeout=45) as response, download.open('wb') as target:
                 shutil.copyfileobj(response, target)
-            if hashlib.sha256(download.read_bytes()).hexdigest() != checksum:
+            if hashlib.sha256(download.read_bytes()).hexdigest() != POSE_MODEL_SHA256:
                 raise SetupError('MediaPipe model checksum mismatch.')
             download.replace(model)
     return model
@@ -223,18 +218,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--practice', action='store_true', help='Show a guided full-body practice phrase')
-    parser.add_argument('--camera', action='store_true', help='Track full-body dancing with the webcam')
-    parser.add_argument('--hands', action='store_true', help='Use the saved camera hand instrument instead of body mode')
     parser.add_argument('--no-legs', action='store_true', help='Run body mode without 01 leg-stick Bluetooth')
     parser.add_argument('--camera-index', type=int, default=0, help='Select the camera in camera mode')
     parser.add_argument('--check', action='store_true', help='check prerequisites without building or connecting')
     args = parser.parse_args()
     if args.camera_index < 0:
         parser.error('--camera-index must be nonnegative')
-    if not args.camera and (args.camera_index != 0 or args.hands or args.no_legs):
-        parser.error('--camera-index, --hands and --no-legs require --camera')
-    if args.practice and (not args.camera or args.hands):
-        parser.error('--practice requires full-body camera mode')
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SetupError('Run this command on the Apple Silicon Mac with MRT2 installed, using native ARM Python (not Rosetta).')
     if int(platform.mac_ver()[0].split('.')[0]) < 14:
@@ -257,24 +246,17 @@ def main():
     cache = Path.home() / 'Library/Caches/motion-to-music'
     cache.mkdir(parents=True, exist_ok=True)
     print('First launch builds an isolated MRT2 app and may take a long time. Later launches reuse it.', flush=True)
-    app = build(cache)
-    python = sys.executable
-    extra = []
-    if args.camera and not args.hands:
-        extra.append('--body')
+    python = camera_python()
+    app = build(cache, python)
+    cmd = [python, '-m', 'motion_music.camera.jam', '--app', app, '--model', model, '--resources', resources]
     if args.no_legs:
-        extra.append('--no-legs')
+        cmd.append('--no-legs')
     if args.practice:
-        extra.append('--practice')
-    if args.camera:
-        python = camera_python()
-        if not args.demo:
-            tracking_model = camera_model(cache, body=not args.hands)
-            extra.extend(['--tracking-model', tracking_model, '--camera-index', args.camera_index])
-    module = 'motion_music.camera.jam' if args.camera else 'motion_music.sticks.jam'
-    cmd = [python, '-m', module, '--app', app, '--model', model, '--resources', resources, *extra]
+        cmd.append('--practice')
     if args.demo:
         cmd.append('--demo')
+    else:
+        cmd.extend(['--tracking-model', camera_model(cache), '--camera-index', args.camera_index])
     cmd = [str(part) for part in cmd]
     print('+ ' + ' '.join(cmd), flush=True)
     return subprocess.run(cmd, cwd=ROOT).returncode

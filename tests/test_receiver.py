@@ -5,7 +5,7 @@ import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from helo import IMU_UUID, SERVICE_UUID, TIME_UUID, decode_packet, receive
+from motion_music.imu import IMU_UUID, SERVICE_UUID, TIME_UUID, decode_packet, receive
 
 
 class PacketTests(unittest.TestCase):
@@ -62,10 +62,10 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         client.stop_notify = AsyncMock()
         client.write_gatt_char = AsyncMock()
         output = io.StringIO()
-        with patch("helo.BleakScanner.discover", new_callable=AsyncMock,
+        with patch("motion_music.imu.BleakScanner.discover", new_callable=AsyncMock,
                    return_value=self.discovery()) as scan, \
-                patch("helo.BleakClient", return_value=client), \
-                patch("helo.time.time_ns", return_value=1793200000123 * 1_000_000), \
+                patch("motion_music.imu.BleakClient", return_value=client), \
+                patch("motion_music.imu.time.time_ns", return_value=1793200000123 * 1_000_000), \
                 contextlib.redirect_stdout(output):
             await receive("M5StickC-IMU-01-L", 1, 0.001)
         scan.assert_awaited_once_with(timeout=1, return_adv=True)
@@ -78,7 +78,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("acc(g)=(+0.250, -0.500, +1.000)", output.getvalue())
 
     async def test_missing_watch_is_actionable(self):
-        with patch("helo.BleakScanner.discover", new_callable=AsyncMock, return_value={}), \
+        with patch("motion_music.imu.BleakScanner.discover", new_callable=AsyncMock, return_value={}), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "BLE: ADVERTISING"):
                 await receive("M5StickC-IMU-01-L", 1, 1)
@@ -86,8 +86,8 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_duplicate_names_do_not_connect(self):
         found = self.discovery()
         found["another-uuid"] = next(iter(found.values()))
-        with patch("helo.BleakScanner.discover", new_callable=AsyncMock, return_value=found), \
-                patch("helo.BleakClient") as connect, \
+        with patch("motion_music.imu.BleakScanner.discover", new_callable=AsyncMock, return_value=found), \
+                patch("motion_music.imu.BleakClient") as connect, \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "Multiple devices"):
                 await receive("M5StickC-IMU-01-L", 1, 1)

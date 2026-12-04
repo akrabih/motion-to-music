@@ -6,7 +6,7 @@ import math
 from motion_music.camera.body import (
     ANKLES, HIPS, POSE_TIMEOUT, SHOULDERS, STYLE_COOLDOWN, WRISTS, BodyTurn, Pose, demo_pose, midpoint,
 )
-from motion_music.camera.instrument import Lane
+from motion_music.camera.controls import Lane
 from motion_music.motion import clamp
 
 TORSO = SHOULDERS + HIPS

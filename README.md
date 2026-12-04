@@ -1,284 +1,46 @@
-# Motion to Music — hands and legs, sticks only
+# Motion to Music
+
+Motion to Music turns full-body dance into a live musical performance. A webcam tracks one dancer, footfalls play bass notes and light up the preview, and the dancer's motion guides a backing track generated locally by Magenta RealTime 2.
+
+| Movement | Musical response |
+| --- | --- |
+| Move more or settle into stillness | Raise the intensity of the music or let it fade |
+| Move smoothly or change direction sharply | Shape the phrasing, variation, and local tone |
+| Open or close your body shape | Move through melody registers and change the harmony |
+| Tap or step with either foot | Play a bass accent and mark the landing in the preview |
+| Turn your shoulders and hips together | Advance the Magenta style. Face forward to rearm the gesture. |
+
+## Run on macOS
+
+You need an Apple Silicon Mac running macOS 14 or later, native ARM64 Python 3.12, Git, and Xcode with the Metal toolchain. For live tracking, use a webcam and allow camera access when macOS prompts. The first launch needs internet access to install dependencies, download the pose model, and build the native Jam app.
+
+Use the [Magenta model setup guide](https://github.com/magenta/magenta-realtime/blob/main/docs/models.md) to download the shared resources and an MLX streaming model. The small model is a good starting point. The launcher looks for an exported `.mlxfn` file next to its matching `_state.safetensors` file and for shared resources under `~/Documents/Magenta/magenta-rt-v2/`. Set `MOTION_MODEL` and `MOTION_RESOURCES` if your files live elsewhere.
 
 ```sh
-bash run-sticks.command
-```
-
-This version connects four IMUs to Magenta MRT2 Jam:
-
-| Device | Placement | Input |
-| --- | --- | --- |
-| 00-R | Right wrist | Kalman-filtered movement selects melody notes |
-| 00-L | Left wrist | Kalman-filtered sweep selects the next chord |
-| 01-L | Left lower leg | Root bass accents and left-leg twist |
-| 01-R | Right lower leg | Fifth bass accents and right-leg twist |
-
-## Full-body dance mode
-
-```sh
+git clone https://github.com/akrabih/motion-to-music.git
+cd motion-to-music
 bash run-camera.command --no-legs
 ```
 
-Close other Motion to Music windows and step far enough back for the
-camera to see your body. Dance freely. The app tracks your movement on the Mac
-and uses it to steer music as Magenta MRT2 generates it.
+Step back until your head and feet fit in the preview. Dance freely. Press **Space** to pause or resume, **,** or **.** to change styles, and **Esc** to quit.
 
-- **Movement intensity** across your arms, torso, and legs controls the lift
-  and volume of the music. When you settle, it fades.
-- **Smooth movement** favors steadier phrasing and a softer local tone.
-  **Sharper changes in direction** add more variation and a brighter tone.
-- **Opening and closing your shape** guides how high the melody goes and
-  how much the harmony opens up. The movement can come from either side
-  or travel across the body.
-
-- **Tap or step with either foot** to play a bass note on the footfall. A wider
-  stance gives you a deeper bass register, and a sharper landing makes a
-  stronger note. Your feet set the rhythm, and the bass also guides Magenta
-  when the backing is playing. The leg briefly lights up and a ring marks
-  the landing. Green is the higher bass note, blue is the middle note,
-  and amber is the lowest note.
-- **Twist your shoulders and hips together** to advance one Magenta style.
-  Face forward again before the next twist.
-
-There is no required routine. The camera preview is clean, and
-`--demo` shows flowing movement, bass steps, a style twist, and a return to stillness.
-Use **Space** to pause, **Esc** to quit, and **, / .** to browse Magenta presets.
-
-### Guided practice
-
-Add `--practice` to try the earlier movement phrase. The window shows each
-cue and advances as you complete it.
-
-| Dance movement | Sound |
+| Option | What it does |
 | --- | --- |
-| Step sideways and open both arms together | Starts the Magenta backing. It stays on while you dance. |
-| Soften both knees, then rise and sweep both arms up | Plays the next chord in C → Am → F → G. If the backing is on, it follows that harmony. |
-| Turn your shoulders and hips together | Advances one Magenta preset. Face forward again before the next twist. |
-| Step back in and gather both arms toward your body | Stops the backing. |
+| `--demo --no-legs` | Plays a simulated dance sequence using the same musical controls. Requires Mac audio and the Magenta assets. |
+| `--practice --no-legs` | Guides you through opening, rising, twisting, and gathering to control the backing, harmony, and style. |
+| `--camera-index 1 --no-legs` | Selects a second webcam. |
+| `--check` | Checks the SDK, model assets, and Node/npm without building the app. |
 
-Try **open → rise → twist → rise → gather**. Add `--demo` to play
-the guided sequence automatically. Optional 01 leg sensors can help with the
-twist when you run without `--no-legs`. Press **W** to reconnect them.
+See the [firmware setup](firmware/README.md) for optional Bluetooth leg sensors. Camera frames are processed on the Mac for tracking and the live preview.
 
-## Camera hands, no sticks
+## Verify the project
 
-Close any other Motion to Music session, then run:
+On macOS, after the launcher creates the Python environment:
 
 ```sh
-bash run-camera.command --hands
+.camera-venv/bin/python -m unittest discover -s tests -v
 ```
 
-The first launch installs MediaPipe and OpenCV and downloads the hand model.
-Allow camera access if macOS asks. Face the camera so both hands fit in the
-preview. Camera frames are used locally for tracking and display.
+The unit tests use simulated inputs and require no webcam, sensors, or Magenta weights. After a successful native build, close the performance and run `.camera-venv/bin/python tools/check_jam.py` to check the live Jam bridge and generated audio.
 
-- **Right hand:** pinch thumb and index finger to play. Move the pinch up
-  or down to change melody notes. Open your fingers to release.
-- **Left hand:** move over a chord zone (C, Am, F or G), then pinch to select
-  and hear that chord. It stays selected for the right-hand melody.
-- **1 / 2** set the right hand's low / high pose. **S** swaps the two roles
-  if your camera already mirrors its feed. **Space** pauses; **Esc** quits.
-
-For another webcam use `bash run-camera.command --hands --camera-index 1`. To try the
-same instrument without opening a camera, use `bash run-camera.command --hands --demo`.
-Magenta Jam generates the audio from the selected pitches and its current
-style. The original sticks launcher remains available.
-
-## Physical setup
-
-1. Strap 00-L/R to your wrists and 01-L/R to your lower legs. Keep the sensors
-   snug so they follow your limbs.
-2. Wait for Magenta to load and stand comfortably still for about a second.
-   Each sensor calibrates and enables automatically. Press **C** after moving
-   any of the straps to recalibrate in your new resting pose.
-3. Take a few alternating steps. **STEP ACCENT** lights up as each leg adds
-   its bass note to the harmony. Stronger footwork raises the level.
-4. Pivot or twist both legs in one short movement. The dashboard shows how
-   far each leg has twisted and displays the new Magenta preset.
-
-The style changes once when the gyros measure about **30° of rotation around
-vertical on each leg within about ¾ of a second**. Twist in the same direction
-or mirror the legs inward/outward. You can lead with either leg. Let both legs
-settle briefly before twisting again. The 1.2-second cooldown prevents one
-twist and its rebound from cycling through presets.
-
-Either leg can add bass accents independently. The step detector uses leg swing
-and linear motion, with thresholds based on noise measured during calibration.
-The rhythm follows the timing of your steps. Coordinated turning while stepping
-also advances the harmony every **90°** through C → Am → F → G. Right-wrist motion selects melody independently of this leg progression.
-After selecting a chord with left-wrist motion, that manual chord takes precedence
-over the four-chord leg progression.
-
-## Kalman-filtered wrist instruments — no buttons
-
-**00-L selects chords; 00-R plays melody notes.** The physical wrist buttons
-have no musical effect. Firmware power controls remain available.
-
-1. Hold both sticks still in a comfortable pose for about **one second**.
-   The app measures gyro bias and sensor noise, initializes the Kalman filters,
-   and shows **KALMAN READY / SILENT**. Press **C** to recalibrate both wrists
-   and legs, or select **1 / 2** and press **R** to recalibrate one wrist.
-2. **Right / 00-R:** move gently for lower melody notes; use stronger sweeps
-   or accents for higher notes. Filtered linear acceleration and angular speed
-   select stable motion bands. The available notes are **C4 D4 E4 F4 G4 A4 B4
-   C5 D5 E5**, including the native piano's **L / ;** notes. A short band dwell
-   and hysteresis reduce chatter. Stillness releases the note.
-3. **Left / 00-L:** make a deliberate sweep, turn or acceleration burst to
-   choose and hear the next chord. Settle until **Kalman READY** appears before
-   another gesture. Keep moving to sustain the selected chord; settling
-   releases it. A continuous gesture/rebound advances only once. A
-   0.8-second cooldown prevents accidental rapid cycling.
-4. Use both hands together: the right melody plays over the selected left chord.
-   When both wrists settle, their sound releases. Static poses and table noise
-   do not maintain notes. No height, distance or absolute position is estimated.
-
-The fourteen chord choices are:
-
-**C → Dm → Em → F → G → Am → Bdim → Cmaj7 → Dm7 → Em7 → Fmaj7 → G7 → Am7 → Bm7b5 → repeat.**
-
-The chord is retained between gestures. A selection previews briefly, and
-00-L continues sounding that chord for as long as filtered left-hand motion
-continues. Its sound is not limited to the preview timer. Settling releases
-the left chord; it also accompanies right-hand notes and footwork. Manual wrist selection takes precedence over the original four-chord
-leg progression. Before the first manual selection, that progression is still
-available. The original leg rotation/step detection, preset changes and bass
-timing are unchanged; bass uses the selected chord's root and fifth.
-
-### Filtering and stability
-
-Only the two wrist streams use the new filter pipeline. Each of their six axes
-has a two-state **value/rate Kalman filter** with an elapsed-time prediction,
-process covariance, measurement variance and Kalman-gain update. Measurement
-variance and motion thresholds are estimated during stationary calibration.
-Filtered gyro rotates the gravity reference; filtered acceleration supplies
-motion with gravity removed. A separate raw-data rest check releases sound
-and resets residual filter motion after settling. Filters do not infer position.
-
-Activation needs about 60 ms of filtered movement supported by fresh raw data;
-stationary readings hard-release the gate after roughly 250–400 ms. The melody
-has an 80 ms band dwell. These are controller timings, not measured physical
-sensor-to-audio latency. Kalman filtering reduces noise; it cannot guarantee
-accurate absolute position or remove Magenta's generation latency.
-
-Gaps over 120 ms, invalid input and reconnection require a fresh stationary
-calibration. Pause silences immediately and requires settling before motion can
-sound again. The dashboard shows the filtered wrist acceleration/gyro readings,
-the selected note/chord, and READY / SETTLE states. Magenta receives the notes
-as guidance and may embellish their sound or timing.
-
-## Controls and checks
-
-C calibrates all four worn sensors; R resets the selected device. Keys 1–4
-select a device. Space pauses or resumes and Esc silences. W reconnects
-all devices. Disconnected subscriptions retry automatically. Comma/period
-still navigate styles manually. Click **Test Magenta sound** or press **T**
-to check audio while the controller is enabled. The dashboard shows when
-Magenta produces a signal. Check the selected output in macOS Sound settings
-if the dashboard shows a signal and you hear nothing.
-
-```sh
-bash run-sticks.command --demo       # Explicit simulation
-.venv/bin/python -m unittest discover -s tests -q
-# Close the performance before checking the native app separately:
-.four-watch-venv/bin/python tools/check_jam.py
-```
-
-The native smoke test verifies actual preset navigation, melody/harmony MIDI
-input, generated audio signal and pause, using simulated sensor streams.
-Floor-centre tracking is not tested or claimed because it is not implemented.
-Logs: `~/Library/Logs/motion-to-music/sticks-launch.log`.
-
-## Optional direct sound experiment
-
-The direct synthesis experiment below is available explicitly with
-`bash run-sticks.command --direct`. It does not connect to Magenta.
-
-
-Two M5StickC Plus2 sensors directly drive a local electronic instrument.
-There is **no generated backing track, automatic melody, or timed sequencer**
-in this optional instrument. Both sensors have the same role. Neither wrist angle nor
-left/right direction selects a note.
-
-```sh
-bash run-sticks.command --direct
-```
-
-The direct experiment opens a separate instrument. Hold both sensors still for
-about half a second so each measures its gyro bias, then move naturally.
-Names: `M5StickC-IMU-00-L` and `M5StickC-IMU-00-R`.
-
-## What your movement creates
-
-- Motion energy excites a bank of consonant electronic tones. Your movement
-  timing creates the swells and accents; there is no background beat.
-- Faster linear/rotational movement moves the blend through a higher register.
-- More abrupt movement broadens the blend and adds harmonic brightness.
-- Stillness releases the sound. A held pose does not keep music playing.
-
-These controls change the waveform and spectral content, not only volume.
-Sensor contributions are combined symmetrically; swapping the devices does
-not change their musical functions. One sensor works independently with a
-smaller contribution. The instrument is an evolving tonal texture, not a
-complete song generator or an interpretation of choreography.
-
-The system uses acceleration plus gyro for gravity compensation and motion
-energy. It does not estimate absolute hand position or recognize dance steps.
-Its movement-abruptness estimate is a heuristic, not a score of dance quality.
-Research on [fluid movement sonification](https://link.springer.com/article/10.1007/s12193-018-0278-y)
-informed the continuous interaction; the particular synthesis and thresholds
-here are a prototype requiring listening and dance testing.
-
-## Sound and controls
-
-The dashboard names the actual audio output and shows the signal peak.
-On this Mac the last checked default output was **External Headphones**.
-Listen there, or select the desired Mac output before launching. T plays a
-short diagnostic tone independent of sensor input. Esc cancels it.
-
-| Key | Action |
-| --- | --- |
-| Space | Pause / enable movement response |
-| Esc | Silence and pause |
-| C | Reset both sensors; settle briefly afterward |
-| W | Reconnect sensors |
-| T | Short test sound |
-
-The audio callback runs at 48 kHz in 256-sample blocks. Per-sample smoothing
-avoids abrupt control changes. This is buffer configuration, not a measured
-end-to-end latency claim: BLE, filtering, the OS and audio hardware add delay.
-Controls older than 200 ms fade out even if the UI stops updating. Sensor
-sample gaps over 120 ms remove their direct sound contribution and require
-fresh calibration. Pause/disconnect never starts simulated movement.
-
-```sh
-bash run-sticks.command --direct --demo                 # Explicit simulation
-bash run-sticks.command --direct --list-audio
-bash run-sticks.command --direct --audio-device 'External Headphones'
-.venv/bin/python -m unittest discover -s tests -q
-```
-
-The launcher uses `.venv` and installs `requirements-sticks.txt` if necessary.
-No MRT2 model, Metal build or generative app is needed for direct mode.
-Logs: `~/Library/Logs/motion-to-music/sticks-launch.log`.
-
-Tests inspect actual rendered PCM: silence without movement, response within
-50 ms to a supplied sound-control change, spectrum changes, bounded output,
-repeatability, sensor-swap symmetry, dropout and the rendered demo dashboard.
-The 50 ms test covers synthesis response only, not physical sensor latency.
-
-## Optional earlier modes
-
-The previous Jam experiment remains available explicitly:
-
-```sh
-.four-watch-venv/bin/python tools/launch_sticks.py
-```
-
-That mode uses an AI-generated backing texture controlled by movement; it is
-the default performance engine. The original watch utilities remain in
-`motion_music.legacy` and Git history. The old launcher shortcuts now open
-Direct Movement.
-
-Existing stick firmware already sends the required six-axis readings; no
-reflashing is needed. See [firmware setup](firmware/README.md). The Desktop
-`ropeflow_broadcaster-2.ino` remains unchanged.
+See the [technical report](PROJECT.md) for the signal path, design decisions, and limits. See [third-party notices](THIRD_PARTY.md) for upstream code, models, and dependencies.

@@ -1,4 +1,0 @@
-bleak==0.22.3
-pygame==2.6.1
-numpy==1.26.4
-sounddevice==0.5.6
